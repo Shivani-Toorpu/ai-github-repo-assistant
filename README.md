@@ -1,31 +1,113 @@
 # AI GitHub Repository Assistant
 
-The goal is to answer questions about a GitHub repository using its source code.
-Phase 1 provides a command-line loader for small public repositories.
+Explore a small public GitHub repository from a Streamlit chat. Ask where a feature lives, open a file by path, or inspect the latest commit. The same workspace generates a project overview and a downloadable README.
 
-## Run the loader in PowerShell
+[Setup](#run-locally) · [Examples](#try-it) · [Architecture](#how-it-works) · [Tests](#development) · [Limitations](#limitations)
 
-From the project directory, create the environment once and install dependencies.
+![GitHub Repository Assistant start screen](docs/screenshots/home.png)
+
+## Run locally
+
+Tested with Python 3.13 on Windows. Install [Git](https://git-scm.com/downloads), [Python](https://www.python.org/downloads/) and [Ollama](https://ollama.com/download). Start Ollama before loading a repository.
 
 ```powershell
+git clone https://github.com/Shivani-Toorpu/ai-github-repo-assistant.git
+cd ai-github-repo-assistant
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt
-python github_loader.py
+ollama pull nomic-embed-text
+ollama pull llama3.2
+python -m streamlit run app.py
 ```
 
-Enter `https://github.com/octocat/Hello-World` to try it. The loader prints
-repository metadata, selected paths and a preview of the first file.
-No token is required. For repeated runs, you can set an optional
-`GITHUB_TOKEN` in a local, ignored `.env` file.
+Open [localhost:8501](http://localhost:8501). The default setup uses local models. GitHub requests still require internet access.
 
-## What gets loaded
+### Optional configuration
 
-`load_repository(url)` reads the default branch and returns a dictionary with
-`metadata` and `files`. Each file contains its repository-relative `path` and
-decoded `content`. The files stay in memory.
+Copy `.env.example` to `.env` if you want to configure a provider. Keep the file private and restart Streamlit after editing it.
 
-The loader selects the first 30 eligible files in GitHub's tree order, up to
-100,000 bytes each. It skips empty and non-UTF-8 files. Each run uses two
-GitHub API requests plus one per selected file. The selection may cover only
-part of a repository.
+| Variable | Effect |
+| --- | --- |
+| `GITHUB_TOKEN` | Authenticates GitHub API requests. A token with read access to public repositories is sufficient. |
+| `GROQ_API_KEY` | Selects Groq's `openai/gpt-oss-120b` for generation. Questions, recent conversation and selected repository content are sent to Groq. Leave empty for local `llama3.2`. |
+
+Ollama generates embeddings locally in either mode. You can skip pulling `llama3.2` when using Groq. If a Groq request fails, the app reports the error.
+
+## Try it
+
+1. Paste `https://github.com/pypa/sampleproject` into the sidebar and click **Analyze repository**. Open **Indexed files** to check coverage.
+2. Ask **What does add_one(7) return in src/sample/simple.py?** Compare the answer with [the source](https://github.com/pypa/sampleproject/blob/main/src/sample/simple.py).
+3. Ask **Where is it tested?** The agent receives the last five completed exchanges for follow-up questions.
+4. Open **Overview** or **README** and click the generation button. Review the Markdown before downloading it. The download does not modify the repository.
+
+**Clear chat** keeps the index and documentation. **Reset repository** clears them. A successful repository switch starts a fresh conversation.
+
+## How it works
+
+```mermaid
+flowchart TD
+    UI[Streamlit] --> Loader[GitHub repository loader]
+    Loader --> Files[Selected files and metadata]
+    Files --> Split[LangChain documents and chunks]
+    Split --> Embed[Ollama embeddings]
+    Embed --> Index[FAISS index]
+    UI --> Agent[LangGraph chat agent]
+    Agent --> Search[Semantic search] --> Index
+    Agent --> Read[File lookup] --> Files
+    Agent --> History[Commit inspection] --> GitHub[GitHub REST API]
+    Files --> Context[Project context]
+    Context --> Docs[Overview and README prompts]
+    Docs --> Model[Ollama or Groq]
+    Agent <--> Model
+```
+
+| Module | Responsibility |
+| --- | --- |
+| [app.py](app.py) | Streamlit controls, session memory, chat and Markdown downloads |
+| [github_loader.py](github_loader.py) | Public repository metadata, Git trees, file contents and commit patches |
+| [rag.py](rag.py) | Document conversion, embeddings, retrieval, citations and documentation generation |
+| [agent.py](agent.py) | LangGraph loop between the chat model and tool execution |
+| [tools.py](tools.py) | Semantic search, exact path lookup and recent commit tools |
+| [prompts.py](prompts.py) | Instructions for Q&A, agent chat, overviews and READMEs |
+
+**Search.** Each file becomes a LangChain document with its path, repository and branch. Chunks contain up to 1,500 characters with up to 200 characters of overlap. FAISS returns up to four matches per query.
+
+**Chat.** The agent chooses a tool based on the question. It can search for a feature and then read the matching file. The interface shows the tools requested. A graph step limit bounds repeated calls.
+
+**Documentation.** The assistant uses metadata, file paths and excerpts from important files instead of relying on a single search. It extracts recognized setup commands from source READMEs. Review commands and generated claims against the source before using them.
+
+## Command-line modes
+
+Run these from the repository root with the virtual environment active. Each command prompts for a public repository URL.
+
+| Command | Result |
+| --- | --- |
+| `python github_loader.py` | List selected paths and preview a file |
+| `python rag.py --documents-only` | Inspect document metadata before indexing |
+| `python rag.py --search-only` | Search chunks without generating an answer |
+| `python rag.py` | Ask questions with numbered snippet references mapped to paths |
+| `python rag.py --overview` | Generate an overview without indexing |
+| `python rag.py --readme` | Create `generated_README.md` without overwriting an existing file |
+| `python agent.py` | Run the tool-calling agent in the terminal |
+
+## Development
+
+```powershell
+python -m pip install -r requirements-dev.txt
+python -m unittest discover -s tests -v
+python -m ruff check .
+python -m ruff format --check .
+```
+
+The [tests](tests/) run offline with simulated API and model responses. They exercise document conversion, FAISS retrieval, citation checks, tool routing, error handling, documentation generation and Streamlit session state.
+
+## Limitations
+
+- The loader selects up to 30 supported files of at most 100,000 bytes each, prioritizing documentation, manifests and entry points. Empty and non-UTF-8 files are skipped. Missing evidence may indicate incomplete indexing.
+- File inspection returns up to 8,000 characters. Commit history covers three recent commits with patch excerpts for at most five files in the latest commit. GitHub may omit patches or rate-limit requests.
+- The FAISS index and conversation are session-based. Reloading the page can clear them.
+- Models can misinterpret conditions or invent details. The direct Q&A mode validates citation numbers, not the truth of claims. Agent references depend on the model. Verify answers against the linked files.
+
+Future improvements could include persistent indexes, incremental updates and language-aware code splitting.
+

@@ -172,6 +172,9 @@ def render_message(message: dict) -> None:
 
 
 def render_chat() -> None:
+    st.caption(
+        "Check generated explanations against the source. Only selected files are indexed."
+    )
     conversation = st.container()
     question = st.chat_input("Ask about the codebase…")
     with conversation:
