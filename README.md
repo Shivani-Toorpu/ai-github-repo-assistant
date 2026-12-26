@@ -43,6 +43,14 @@ Ollama generates embeddings locally in either mode. You can skip pulling `llama3
 
 **Clear chat** keeps the index and documentation. **Reset repository** clears them. A successful repository switch starts a fresh conversation.
 
+### Screenshots
+
+The chat example reads a file in [octocat/Hello-World](https://github.com/octocat/Hello-World). The overview and README examples show the assistant analyzing its own repository using local Ollama.
+
+| Chat and tool usage | Project overview | Markdown preview and download |
+| --- | --- | --- |
+| [![Chat](docs/screenshots/chat.png)](docs/screenshots/chat.png) | [![Overview](docs/screenshots/overview.png)](docs/screenshots/overview.png) | [![README](docs/screenshots/readme.png)](docs/screenshots/readme.png) |
+
 ## How it works
 
 ```mermaid
@@ -73,7 +81,7 @@ flowchart TD
 
 **Search.** Each file becomes a LangChain document with its path, repository and branch. Chunks contain up to 1,500 characters with up to 200 characters of overlap. FAISS returns up to four matches per query.
 
-**Chat.** The agent chooses a tool based on the question. It can search for a feature and then read the matching file. The interface shows the tools requested. A graph step limit bounds repeated calls.
+**Chat.** Start with `Read tools.py and explain the three tools` on this repository to inspect the exact file first. For open-ended questions the model chooses which tools to request. It can search for a feature and then read the matching file. The interface shows tool requests, and a graph step limit bounds repeated calls.
 
 **Documentation.** The assistant uses metadata, file paths and excerpts from important files instead of relying on a single search. It extracts recognized setup commands from source READMEs. Review commands and generated claims against the source before using them.
 
@@ -110,4 +118,3 @@ The [tests](tests/) run offline with simulated API and model responses. They exe
 - Models can misinterpret conditions or invent details. The direct Q&A mode validates citation numbers, not the truth of claims. Agent references depend on the model. Verify answers against the linked files.
 
 Future improvements could include persistent indexes, incremental updates and language-aware code splitting.
-

@@ -93,6 +93,19 @@ class AgentTests(unittest.TestCase):
         self.index.similarity_search.assert_called_once_with("output", k=4)
 
     @patch("agent.get_llm")
+    def test_explicit_file_read_reaches_model_before_search(self, get_llm):
+        model = get_llm.return_value.bind_tools.return_value
+        model.invoke.return_value = AIMessage(content="src/app.py prints 42.")
+        graph = agent.build_agent(self.tools, self.repo)
+        for prompt in ("Read src/app.py and explain it", "Please read `src/app.py`."):
+            graph.invoke({"messages": [("user", prompt)]})
+            evidence = model.invoke.call_args.args[0][-1]
+            self.assertIsInstance(evidence, ToolMessage)
+            self.assertEqual(evidence.name, "read_file")
+            self.assertIn("print(42)", evidence.content)
+        self.index.similarity_search.assert_not_called()
+
+    @patch("agent.get_llm")
     def test_limit_stops_loop(self, get_llm):
         model = get_llm.return_value.bind_tools.return_value
         model.invoke.side_effect = lambda messages: request(

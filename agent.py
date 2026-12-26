@@ -1,8 +1,9 @@
+import re
 import sys
 from typing import Annotated, TypedDict
 
 from groq import APIError
-from langchain_core.messages import AIMessage, BaseMessage, SystemMessage
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
 from langchain_core.tools import BaseTool
 from langgraph.errors import GraphRecursionError
 from langgraph.graph import START, StateGraph
@@ -28,6 +29,25 @@ def build_agent(tools: list[BaseTool], repository: dict):
     system = SystemMessage(content=f"{AGENT_SYSTEM_PROMPT}\nAvailable files:\n{paths}")
 
     def chatbot(state: AgentState) -> dict:
+        # Honor explicit "read <path>" requests before any semantic search.
+        # After ToolNode runs, the last message is a tool result, so this runs once.
+        latest = state["messages"][-1]
+        if isinstance(latest, HumanMessage):
+            for file in repository["files"]:
+                path = file["path"]
+                pattern = r"(?i:^(?:please )?read (?:the file )?)`?" + re.escape(path)
+                if re.match(pattern + r"`?(?:\s|[,.?!:]?$)", latest.text):
+                    request = AIMessage(
+                        content="",
+                        tool_calls=[
+                            {
+                                "name": "read_file",
+                                "args": {"file_path": path},
+                                "id": "explicit_read",
+                            }
+                        ],
+                    )
+                    return {"messages": [request]}
         response = model.invoke([system, *state["messages"]])
         return {"messages": [response]}
 
