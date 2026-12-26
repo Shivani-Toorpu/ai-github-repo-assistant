@@ -101,7 +101,7 @@ def parse_github_url(url: str) -> tuple[str, str]:
 # parsed_url.path   | /facebook/react
 
 
-def github_get(endpoint: str) -> dict:
+def github_get(endpoint: str) -> dict | list[dict]:
     """Send a GET request to the GitHub API."""
 
     response = requests.get(
@@ -113,6 +113,43 @@ def github_get(endpoint: str) -> dict:
     response.raise_for_status()
 
     return response.json()
+
+
+def fetch_recent_commits(owner: str, repo: str) -> list[dict]:
+    """List the latest three commits on the default branch."""
+    data = github_get(f"/repos/{owner}/{repo}/commits?per_page=3")
+    commits = []
+    for item in data:
+        commit = item["commit"]
+        author = commit.get("author") or {}
+        commits.append(
+            {
+                "sha": item["sha"],
+                "message": commit["message"][:500],
+                "author": author.get("name"),
+                "date": author.get("date"),
+            }
+        )
+    return commits
+
+
+def fetch_commit_details(owner: str, repo: str, sha: str) -> list[dict]:
+    """Return bounded patch excerpts from up to five changed files."""
+    data = github_get(f"/repos/{owner}/{repo}/commits/{sha}")
+    changes = []
+    for file in data.get("files", [])[:5]:
+        patch = file.get("patch") or ""
+        changes.append(
+            {
+                "filename": file["filename"],
+                "status": file["status"],
+                "additions": file["additions"],
+                "deletions": file["deletions"],
+                "patch": patch[:1000] or None,
+                "truncated": len(patch) > 1000,
+            }
+        )
+    return changes
 
 
 def get_repo_metadata(owner: str, repo: str) -> dict:
