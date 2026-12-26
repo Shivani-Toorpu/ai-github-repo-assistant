@@ -1,3 +1,4 @@
+import base64
 import os
 import re
 from pathlib import PurePosixPath
@@ -164,16 +165,55 @@ def filter_files(tree: list[dict]) -> list[dict]:
     return files[:MAX_FILES]
 
 
-if __name__ == "__main__":
-    url = input("Enter GitHub repository URL: ")
+def get_file_content(owner: str, repo: str, sha: str) -> str:
+    """Decode a GitHub blob into UTF-8 text."""
+    data = github_get(f"/repos/{owner}/{repo}/git/blobs/{sha}")
+    if data.get("encoding") != "base64":
+        raise ValueError("Unexpected GitHub file encoding")
+    return base64.b64decode(data["content"]).decode("utf-8")
 
+
+def load_repository(url: str) -> dict:
+    """Return repository metadata and file contents for the RAG pipeline."""
     owner, repo = parse_github_url(url)
-
     metadata = get_repo_metadata(owner, repo)
+    tree = get_repo_tree(owner, repo, metadata["default_branch"])
+    files = []
 
-    for key, value in metadata.items():
+    for item in filter_files(tree):
+        try:
+            content = get_file_content(owner, repo, item["sha"])
+        except UnicodeDecodeError:
+            print(f"Skipping non-UTF-8 file: {item['path']}")
+            continue
+
+        if content.strip():
+            files.append({"path": item["path"], "content": content})
+
+    return {"metadata": metadata, "files": files}
+
+
+def main() -> None:
+    url = input("Enter GitHub repository URL: ")
+    try:
+        repository = load_repository(url)
+    except (ValueError, requests.RequestException) as error:
+        raise SystemExit(f"Could not load repository: {error}") from error
+
+    for key, value in repository["metadata"].items():
         print(f"{key}: {value}")
 
-    tree = get_repo_tree(owner, repo, metadata["default_branch"])
-    for file in filter_files(tree):
+    files = repository["files"]
+    print(f"\nFiles loaded: {len(files)}")
+    for file in files:
         print(file["path"])
+
+    if files:
+        print(f"\nPreview of {files[0]['path']} (first 500 characters)")
+        print(files[0]["content"][:500])
+    else:
+        print("No supported non-empty UTF-8 files found.")
+
+
+if __name__ == "__main__":
+    main()
