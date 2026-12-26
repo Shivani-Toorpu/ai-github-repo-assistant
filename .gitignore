@@ -1,5 +1,7 @@
 # Virtual environment
 .venv/
+.venv-check/
+venv/
 
 # Environment variables
 .env
@@ -13,9 +15,19 @@ __pycache__/
 # Development tools
 .ruff_cache/
 .pytest_cache/
+.coverage
+htmlcov/
 
 # VS Code
 .vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Local study materials
+/PHASE_2.md
+/phase2_demo.py
+/README-study-original.md
 
 # Vector database
 faiss_index/

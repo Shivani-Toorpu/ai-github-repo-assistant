@@ -25,7 +25,7 @@ class AppTests(unittest.TestCase):
             patch("rag.generate_readme", return_value="# Demo")
         )
         self.ui = AppTest.from_file(
-            str(Path(__file__).with_name("app.py")), default_timeout=20
+            str(Path(__file__).resolve().parents[1] / "app.py"), default_timeout=20
         ).run()
         self.assertFalse(self.ui.exception)
 
