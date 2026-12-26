@@ -172,13 +172,20 @@ def render_message(message: dict) -> None:
 
 
 def render_chat() -> None:
-    if not state.messages:
+    conversation = st.container()
+    question = st.chat_input("Ask about the codebase…")
+    with conversation:
+        render_conversation(question)
+
+
+def render_conversation(question: str | None) -> None:
+    """Render the current turn above the input, including on submission."""
+    if not state.messages and not question:
         st.caption(
             "Try “Where does the application start?” or “What changed in the latest commit?”"
         )
     for message in state.messages:
         render_message(message)
-    question = st.chat_input("Ask about the codebase…")
     if not question or not question.strip():
         return
     user = {"role": "user", "content": question.strip()}
