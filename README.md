@@ -51,14 +51,14 @@ The first analysis downloads [MiniLM](https://huggingface.co/sentence-transforme
 
 ## Try it
 
-1. Paste `https://github.com/pypa/sampleproject` into the sidebar and click **Analyze repository**. Open **Indexed files** to check coverage.
+1. Paste `https://github.com/pypa/sampleproject` into **Public GitHub URL** at the top of the page and click **Analyze repository**. Open **Indexed files** to check coverage.
 2. Ask **What does add_one(7) return in src/sample/simple.py?** Compare the answer with [the source](https://github.com/pypa/sampleproject/blob/main/src/sample/simple.py).
 3. Ask **Where is it tested?** The agent receives the last five completed exchanges for follow-up questions.
 4. Open **Overview** or **README** and click the generation button. Review the Markdown before downloading it. The download does not modify the repository.
 
 **Clear chat** keeps the index and documentation. **Reset repository** clears them. A successful repository switch starts a fresh conversation.
 
-### Screenshots
+### Screenshots from the previous layout
 
 The chat example reads a file in [octocat/Hello-World](https://github.com/octocat/Hello-World). The overview and README examples show the assistant analyzing its own repository using local Ollama.
 

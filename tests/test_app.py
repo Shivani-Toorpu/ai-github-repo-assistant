@@ -52,6 +52,16 @@ class AppTests(unittest.TestCase):
         self.ui.chat_input[0].set_value(question).run()
         self.assertFalse(self.ui.exception)
 
+    def test_repository_controls_are_on_the_main_page(self):
+        self.assertEqual(self.ui.main.text_input[0].label, "Public GitHub URL")
+        self.assertFalse(self.ui.sidebar.text_input)
+        self.analyze()
+        self.assertFalse(self.ui.sidebar.button)
+        buttons = [button.label for button in self.ui.main.button]
+        for label in ("Analyze repository", "Reset repository", "Clear chat"):
+            self.assertIn(label, buttons)
+        self.assertEqual(self.ui.main.expander[0].label, "Indexed files")
+
     def test_memory_window_and_index_reuse(self):
         self.analyze()
         for i in range(7):

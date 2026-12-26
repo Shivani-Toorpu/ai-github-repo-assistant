@@ -111,75 +111,68 @@ def analyze_repository(url: str) -> None:
 def display_repository_info() -> None:
     info = state.repository["metadata"]
     files = state.repository["files"]
-    st.divider()
-    st.caption("ACTIVE REPOSITORY")
-    st.subheader(state.repo_url.removeprefix("https://github.com/"))
-    if info.get("description"):
-        st.text(info["description"])
-    st.caption(
-        f"{info.get('language') or 'Unknown'} · {info['default_branch']} · {info['stars']} stars"
-    )
-    left, right = st.columns(2)
-    left.metric("Files", len(files))
-    right.metric("Chunks", state.chunk_count)
-    with st.expander("Indexed files"):
-        st.code("\n".join(file["path"] for file in files), language=None)
-    st.button("Clear chat", on_click=clear_chat, width="stretch")
-    st.button("Reset repository", on_click=reset_repository, width="stretch")
+    with st.container(border=True):
+        with st.container(horizontal=True, vertical_alignment="center"):
+            st.subheader(state.repo_url.removeprefix("https://github.com/"))
+            st.button("Reset repository", on_click=reset_repository)
+        if info.get("description"):
+            st.text(info["description"])
+        st.caption(
+            f"{info.get('language') or 'Unknown'} · {info['default_branch']} · "
+            f"{info['stars']} stars · {len(files)} files · {state.chunk_count} chunks"
+        )
+        with st.expander("Indexed files"):
+            st.code("\n".join(file["path"] for file in files), language=None)
 
 
-def render_sidebar() -> None:
-    with st.sidebar:
-        st.header("Repository")
-        try:
-            provider = embedding_provider()
-            validate_generation()
-        except ConfigurationError as error:
-            model_error(error)
-            st.stop()
-        with st.form("load"):
+def render_repository_form() -> None:
+    try:
+        provider = embedding_provider()
+        validate_generation()
+    except ConfigurationError as error:
+        model_error(error)
+        st.stop()
+
+    with st.form("load"):
+        with st.container(horizontal=True, vertical_alignment="bottom"):
             url = st.text_input(
                 "Public GitHub URL",
                 key="url_input",
                 placeholder="https://github.com/owner/repo",
             )
-            submit = st.form_submit_button(
-                "Analyze repository", type="primary", width="stretch"
-            )
+            submit = st.form_submit_button("Analyze repository", type="primary")
         model = (
             "Hugging Face / MiniLM (CPU)"
             if provider == "huggingface"
             else "Ollama / nomic-embed-text"
         )
-        st.caption(f"Up to {MAX_FILES} eligible files · Embeddings: {model}")
-        if os.getenv("GROQ_API_KEY", "").strip():
-            st.caption("Generation: Groq / GPT-OSS-120B")
-            st.info(
+        cloud = bool(os.getenv("GROQ_API_KEY", "").strip())
+        generation = "Groq / GPT-OSS-120B" if cloud else "Local Ollama / llama3.2"
+        st.caption(
+            f"Up to {MAX_FILES} eligible files · Embeddings: {model} · Generation: {generation}"
+        )
+        if cloud:
+            st.caption(
                 "Groq receives your questions, recent chat history and selected repository content."
             )
-        else:
-            st.caption("Local generation · Ollama / llama3.2")
-        if submit:
-            try:
-                analyze_repository(url.strip())
-            except RequestException as error:
-                code = (
-                    error.response.status_code if error.response is not None else None
+
+    if submit:
+        try:
+            analyze_repository(url.strip())
+        except RequestException as error:
+            code = error.response.status_code if error.response is not None else None
+            if code in (403, 429):
+                st.error(
+                    "GitHub denied access or reached a rate limit. Check your token or try later."
                 )
-                if code in (403, 429):
-                    st.error(
-                        "GitHub denied access or reached a rate limit. Check your token or try later."
-                    )
-                else:
-                    st.error(
-                        "Could not load this public repository. Check the URL and connection."
-                    )
-            except MODEL_ERRORS as error:
-                model_error(error)
-            except ValueError as error:
-                st.error(str(error))
-        if state.repository is not None:
-            display_repository_info()
+            else:
+                st.error(
+                    "Could not load this public repository. Check the URL and connection."
+                )
+        except MODEL_ERRORS as error:
+            model_error(error)
+        except ValueError as error:
+            st.error(str(error))
 
 
 def get_chat_history() -> list:
@@ -212,9 +205,11 @@ def render_message(message: dict) -> None:
 
 
 def render_chat() -> None:
-    st.caption(
-        "Check generated explanations against the source. Only selected files are indexed."
-    )
+    with st.container(horizontal=True, vertical_alignment="center"):
+        st.caption(
+            "Chat lasts for this session. Verify answers against the indexed files."
+        )
+        st.button("Clear chat", on_click=clear_chat)
     conversation = st.container()
     question = st.chat_input("Ask about the codebase…")
     with conversation:
@@ -271,8 +266,6 @@ def render_document(key: str, label: str, generate) -> None:
 
 
 def render_welcome() -> None:
-    st.subheader("Start with a public repository")
-    st.write("Paste its GitHub URL in the sidebar and select **Analyze repository**.")
     features = [
         ("Chat", "Find implementations, inspect files and explore recent commits."),
         (
@@ -287,20 +280,13 @@ def render_welcome() -> None:
             st.write(description)
 
 
-def main() -> None:
-    st.set_page_config(
-        page_title="GitHub Repository Assistant",
-        layout="wide",
-        initial_sidebar_state="expanded",
-    )
-    if "repository" not in state:
-        reset_repository()
-    render_sidebar()
+def render_page() -> None:
     st.title("GitHub Repository Assistant")
+    render_repository_form()
     if state.repository is None:
         render_welcome()
         return
-    st.caption(f"Active · {state.repo_url} · Chat history lasts for this session.")
+    display_repository_info()
     chat, overview, readme = st.tabs(["Chat", "Overview", "README"])
     with chat:
         render_chat()
@@ -308,6 +294,17 @@ def main() -> None:
         render_document("overview", "overview", generate_overview)
     with readme:
         render_document("readme", "README", generate_readme)
+
+
+def main() -> None:
+    st.set_page_config(page_title="GitHub Repository Assistant", layout="wide")
+    if "repository" not in state:
+        reset_repository()
+    with (
+        st.container(horizontal=True, horizontal_alignment="center"),
+        st.container(width=1040),
+    ):
+        render_page()
 
 
 if __name__ == "__main__":
