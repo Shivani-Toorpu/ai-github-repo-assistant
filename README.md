@@ -2,7 +2,7 @@
 
 Explore a small public GitHub repository from a Streamlit chat. Ask where a feature lives, open a file by path, or inspect the latest commit. The same workspace generates a project overview and a downloadable README.
 
-[Setup](#run-locally) · [Examples](#try-it) · [Architecture](#how-it-works) · [Tests](#development) · [Limitations](#limitations)
+[Local setup](#run-locally) · [Cloud setup](#deploy-on-streamlit-community-cloud) · [Examples](#try-it) · [Architecture](#how-it-works) · [Tests](#development)
 
 ![GitHub Repository Assistant start screen](docs/screenshots/home.png)
 
@@ -29,10 +29,25 @@ Copy `.env.example` to `.env` if you want to configure a provider. Keep the file
 
 | Variable | Effect |
 | --- | --- |
+| `EMBEDDING_PROVIDER` | Defaults to `ollama`. Set to `huggingface` to embed with MiniLM on the CPU. |
 | `GITHUB_TOKEN` | Authenticates GitHub API requests. A token with read access to public repositories is sufficient. |
 | `GROQ_API_KEY` | Selects Groq's `openai/gpt-oss-120b` for generation. Questions, recent conversation and selected repository content are sent to Groq. Leave empty for local `llama3.2`. |
 
-Ollama generates embeddings locally in either mode. You can skip pulling `llama3.2` when using Groq. If a Groq request fails, the app reports the error.
+You can skip pulling `llama3.2` when using Groq. With Hugging Face embeddings and Groq generation, no Ollama service is needed.
+
+## Deploy on Streamlit Community Cloud
+
+1. In [Streamlit Community Cloud](https://share.streamlit.io/), select **Create app** and choose the GitHub repository. Set the branch to `main` and the entry point to `app.py`.
+2. In **Advanced settings**, select Python 3.13 and enter the following root-level secrets. Replace the placeholder in the dashboard only.
+
+```toml
+EMBEDDING_PROVIDER = "huggingface"
+GROQ_API_KEY = "replace-with-your-key"
+```
+
+3. Optionally add a read-only `GITHUB_TOKEN` for public repositories. Deploy and try the sample below. Never commit keys or `.streamlit/secrets.toml`.
+
+The first analysis downloads [MiniLM](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2). Model weights are reused across sessions. Each session keeps its own index and messages. Cloud mode caps indexing at 500 chunks and spaces generation requests five seconds apart per session. Public visitors share the configured API quotas. Set provider-side spending limits before sharing the link.
 
 ## Try it
 
@@ -54,20 +69,10 @@ The chat example reads a file in [octocat/Hello-World](https://github.com/octoca
 ## How it works
 
 ```mermaid
-flowchart TD
-    UI[Streamlit] --> Loader[GitHub repository loader]
-    Loader --> Files[Selected files and metadata]
-    Files --> Split[LangChain documents and chunks]
-    Split --> Embed[Ollama embeddings]
-    Embed --> Index[FAISS index]
-    UI --> Agent[LangGraph chat agent]
-    Agent --> Search[Semantic search] --> Index
-    Agent --> Read[File lookup] --> Files
-    Agent --> History[Commit inspection] --> GitHub[GitHub REST API]
-    Files --> Context[Project context]
-    Context --> Docs[Overview and README prompts]
-    Docs --> Model[Ollama or Groq]
-    Agent <--> Model
+flowchart LR
+    A[GitHub repository] --> B[Analyze files]
+    B --> C[Ask about code or commits]
+    B --> D[Generate an overview or README]
 ```
 
 | Module | Responsibility |
@@ -79,7 +84,7 @@ flowchart TD
 | [tools.py](tools.py) | Semantic search, exact path lookup and recent commit tools |
 | [prompts.py](prompts.py) | Instructions for Q&A, agent chat, overviews and READMEs |
 
-**Search.** Each file becomes a LangChain document with its path, repository and branch. Chunks contain up to 1,500 characters with up to 200 characters of overlap. FAISS returns up to four matches per query.
+**Search.** Each file becomes a LangChain document with its path, repository and branch. Ollama uses 1,500-character chunks with 200 characters of overlap. MiniLM uses a tokenizer with a 220-token target and 30-token overlap. FAISS returns up to four matches per query.
 
 **Chat.** Start with `Read tools.py and explain the three tools` on this repository to inspect the exact file first. For open-ended questions the model chooses which tools to request. It can search for a feature and then read the matching file. The interface shows tool requests, and a graph step limit bounds repeated calls.
 

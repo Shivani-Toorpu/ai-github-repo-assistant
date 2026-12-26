@@ -1,9 +1,10 @@
 """Run with python -m streamlit run app.py."""
 
 import os
+from time import monotonic
 
 import streamlit as st
-from groq import APIError
+from groq import APIError, RateLimitError
 from langchain_core.messages import AIMessage, HumanMessage
 from langgraph.errors import GraphRecursionError
 from ollama import ResponseError
@@ -12,16 +13,28 @@ from requests import RequestException
 from agent import build_agent
 from github_loader import MAX_FILES, load_repository, parse_github_url
 from rag import (
+    ConfigurationError,
+    EmbeddingError,
     build_vector_store,
     create_documents,
+    embedding_provider,
     generate_overview,
     generate_readme,
     split_documents,
+    validate_generation,
 )
 from tools import create_tools
 
 state = st.session_state
-MODEL_ERRORS = (APIError, ConnectionError, ResponseError, GraphRecursionError)
+MODEL_ERRORS = (
+    APIError,
+    ConnectionError,
+    ResponseError,
+    GraphRecursionError,
+    ConfigurationError,
+    EmbeddingError,
+    MemoryError,
+)
 
 
 def reset_repository() -> None:
@@ -43,12 +56,29 @@ def clear_chat() -> None:
 
 
 def model_error(error: Exception) -> None:
-    if isinstance(error, GraphRecursionError):
+    if isinstance(error, (ConfigurationError, EmbeddingError)):
+        st.error(str(error))
+    elif isinstance(error, MemoryError):
+        st.error("Insufficient memory. Try a smaller repository.")
+    elif isinstance(error, RateLimitError):
+        st.error("Groq usage limit reached. Please try again later.")
+    elif isinstance(error, GraphRecursionError):
         st.error("The agent reached its step limit. Try a more specific question.")
     elif isinstance(error, APIError):
         st.error("Groq request failed. Check your connection, API key and quota.")
     else:
         st.error("Check that Ollama is running and the required models are installed.")
+
+
+def allow_generation() -> bool:
+    """Limit accidental repeated cloud requests within one browser session."""
+    if embedding_provider() == "huggingface":
+        now = monotonic()
+        if now - state.get("last_generation", -5) < 5:
+            st.warning("Please wait a few seconds before generating again.")
+            return False
+        state.last_generation = now
+    return True
 
 
 def analyze_repository(url: str) -> None:
@@ -61,7 +91,7 @@ def analyze_repository(url: str) -> None:
         chunks = split_documents(create_documents(repository))
         if not chunks:
             raise ValueError("No supported source files found.")
-        st.write("Generating local embeddings…")
+        st.write("Generating embeddings and building the search index…")
         index = build_vector_store(chunks)
         st.write("Preparing the repository agent…")
         agent = build_agent(create_tools(repository, index, owner, repo), repository)
@@ -101,6 +131,12 @@ def display_repository_info() -> None:
 def render_sidebar() -> None:
     with st.sidebar:
         st.header("Repository")
+        try:
+            provider = embedding_provider()
+            validate_generation()
+        except ConfigurationError as error:
+            model_error(error)
+            st.stop()
         with st.form("load"):
             url = st.text_input(
                 "Public GitHub URL",
@@ -110,10 +146,14 @@ def render_sidebar() -> None:
             submit = st.form_submit_button(
                 "Analyze repository", type="primary", width="stretch"
             )
-        st.caption(
-            f"Up to {MAX_FILES} eligible files · Local embeddings with nomic-embed-text"
+        model = (
+            "Hugging Face / MiniLM (CPU)"
+            if provider == "huggingface"
+            else "Ollama / nomic-embed-text"
         )
+        st.caption(f"Up to {MAX_FILES} eligible files · Embeddings: {model}")
         if os.getenv("GROQ_API_KEY", "").strip():
+            st.caption("Generation: Groq / GPT-OSS-120B")
             st.info(
                 "Groq receives your questions, recent chat history and selected repository content."
             )
@@ -189,7 +229,7 @@ def render_conversation(question: str | None) -> None:
         )
     for message in state.messages:
         render_message(message)
-    if not question or not question.strip():
+    if not question or not question.strip() or not allow_generation():
         return
     user = {"role": "user", "content": question.strip()}
     render_message(user)
@@ -206,7 +246,7 @@ def render_conversation(question: str | None) -> None:
 
 def render_document(key: str, label: str, generate) -> None:
     """Generate on demand and retain the previous result across reruns."""
-    if st.button(f"Generate {label}", type="primary"):
+    if st.button(f"Generate {label}", type="primary") and allow_generation():
         try:
             with st.spinner(f"Generating {label}…"):
                 state[key] = generate(state.repository)

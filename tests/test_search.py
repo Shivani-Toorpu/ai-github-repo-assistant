@@ -1,3 +1,4 @@
+import os
 import unittest
 from unittest.mock import patch
 
@@ -7,6 +8,11 @@ import rag
 
 
 class SearchTests(unittest.TestCase):
+    def setUp(self):
+        self.enterContext(patch.dict(os.environ, EMBEDDING_PROVIDER="ollama"))
+        rag.get_embeddings.cache_clear()
+        self.addCleanup(rag.get_embeddings.cache_clear)
+
     def test_split_preserves_each_source(self):
         files = [
             {"path": "src/app.py", "content": "print('hello')\n" * 250},

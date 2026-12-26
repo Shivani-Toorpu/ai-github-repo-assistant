@@ -1,3 +1,4 @@
+import os
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -10,6 +11,7 @@ from streamlit.testing.v1 import AppTest
 
 class AppTests(unittest.TestCase):
     def setUp(self):
+        self.enterContext(patch.dict(os.environ, EMBEDDING_PROVIDER="ollama"))
         self.load = self.enterContext(patch("github_loader.load_repository"))
         self.load.return_value = {
             "metadata": {"name": "demo", "default_branch": "main", "stars": 2},
@@ -114,3 +116,42 @@ class AppTests(unittest.TestCase):
         self.analyze()
         self.assertTrue(self.ui.error)
         self.index.assert_not_called()
+
+    def test_cloud_missing_key(self):
+        with patch.dict(os.environ, EMBEDDING_PROVIDER="huggingface", GROQ_API_KEY=""):
+            self.ui.run()
+        self.assertFalse(self.ui.exception)
+        self.assertIn("GROQ_API_KEY", self.ui.error[0].value)
+        self.load.assert_not_called()
+
+    def test_session_isolation(self):
+        self.index.side_effect = [object(), object()]
+        self.analyze("first")
+        self.ask("First session")
+        first = self.ui
+        self.ui = AppTest.from_file(
+            str(Path(__file__).resolve().parents[1] / "app.py"), default_timeout=20
+        ).run()
+        self.analyze("second")
+        self.assertIsNot(
+            first.session_state["vector_store"], self.ui.session_state["vector_store"]
+        )
+        self.assertEqual(self.ui.session_state["messages"], [])
+        self.click("Reset repository")
+        first.run()
+        self.assertEqual(first.session_state["messages"][0]["content"], "First session")
+        self.assertTrue(first.session_state["repo_url"].endswith("/first"))
+
+    def test_cloud_cooldown(self):
+        with (
+            patch.dict(
+                os.environ, EMBEDDING_PROVIDER="huggingface", GROQ_API_KEY="test"
+            ),
+            patch("rag.split_documents", return_value=["chunk"]),
+        ):
+            self.analyze()
+            self.click("Generate overview")
+            self.click("Generate README")
+            self.overview.assert_called_once()
+            self.readme.assert_not_called()
+            self.assertTrue(self.ui.warning)

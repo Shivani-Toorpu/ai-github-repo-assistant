@@ -14,7 +14,14 @@ from requests import RequestException
 
 from github_loader import load_repository, parse_github_url
 from prompts import AGENT_SYSTEM_PROMPT
-from rag import build_vector_store, create_documents, get_llm, split_documents
+from rag import (
+    EmbeddingError,
+    build_vector_store,
+    create_documents,
+    get_llm,
+    split_documents,
+    validate_generation,
+)
 from tools import create_tools
 
 
@@ -69,6 +76,7 @@ def display_tool_calls(messages: list[BaseMessage]) -> None:
 
 
 def main() -> None:
+    validate_generation()
     url = input("Enter GitHub repository URL: ")
     owner, repo = parse_github_url(url)
     repository = load_repository(url)
@@ -108,6 +116,8 @@ if __name__ == "__main__":
     sys.stdout.reconfigure(errors="replace")
     try:
         main()
+    except EmbeddingError as error:
+        raise SystemExit(str(error)) from error
     except (ValueError, RequestException) as error:
         raise SystemExit(f"Could not process repository: {error}") from error
     except (ConnectionError, ResponseError) as error:
