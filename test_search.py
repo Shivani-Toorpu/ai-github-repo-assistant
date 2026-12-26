@@ -53,3 +53,18 @@ class SearchTests(unittest.TestCase):
             results[0].metadata,
             {"source": "src/main.py", "repository": "demo", "branch": "dev"},
         )
+
+    def test_search_only_reuses_index_and_skips_chat(self):
+        files = [{"path": "demo.py", "content": "print(42)"}]
+        with (
+            patch("sys.argv", ["rag.py", "--search-only"]),
+            patch("builtins.input", side_effect=["url", "", "one", "two", "quit"]),
+            patch("rag.load_repository", return_value={"files": files}),
+            patch("rag.build_vector_store") as build,
+            patch("rag.build_qa_chain") as chat,
+            patch("builtins.print"),
+        ):
+            rag.main()
+        build.assert_called_once()
+        self.assertEqual(build.return_value.similarity_search.call_count, 2)
+        chat.assert_not_called()
