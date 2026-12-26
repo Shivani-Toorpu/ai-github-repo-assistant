@@ -7,3 +7,4 @@ langchain-community
 faiss-cpu
 langchain-groq
 langgraph
+streamlit>=1.51
