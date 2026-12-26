@@ -1,0 +1,21 @@
+# Virtual environment
+.venv/
+
+# Environment variables
+.env
+.env.*
+!.env.example
+
+# Python cache
+__pycache__/
+*.py[cod]
+
+# Development tools
+.ruff_cache/
+.pytest_cache/
+
+# VS Code
+.vscode/
+
+# Vector database
+faiss_index/
