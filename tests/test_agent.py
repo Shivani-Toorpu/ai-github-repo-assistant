@@ -3,7 +3,6 @@ import unittest
 from unittest.mock import Mock, patch
 
 from langchain_core.messages import AIMessage, ToolMessage
-from langgraph.errors import GraphRecursionError
 from requests import RequestException
 
 import agent
@@ -106,13 +105,70 @@ class AgentTests(unittest.TestCase):
         self.index.similarity_search.assert_not_called()
 
     @patch("agent.get_llm")
-    def test_limit_stops_loop(self, get_llm):
-        model = get_llm.return_value.bind_tools.return_value
-        model.invoke.side_effect = lambda messages: request(
-            "search_codebase", {"query": "loop"}
-        )
+    def test_repeat_finishes_with_existing_evidence(self, get_llm):
+        llm = get_llm.return_value
+        model = llm.bind_tools.return_value
+        model.invoke.side_effect = [
+            request("search_codebase", {"query": "RAG pipeline"}),
+            request("search_codebase", {"query": " rag  Pipeline "}, "2"),
+        ]
+        llm.invoke.return_value = AIMessage(content="See src/app.py.")
         graph = agent.build_agent(self.tools, self.repo)
-        with self.assertRaises(GraphRecursionError):
-            graph.invoke(
-                {"messages": [("user", "loop")]}, config={"recursion_limit": 8}
+        messages = graph.invoke(
+            {
+                "messages": [
+                    ("user", "Explain the RAG pipeline implemented in this project.")
+                ]
+            },
+            config={"recursion_limit": 8},
+        )["messages"]
+        self.index.similarity_search.assert_called_once_with("RAG pipeline", k=4)
+        self.assertEqual(llm.invoke.call_args.args[0][1:], messages[:-1])
+        self.assertIn("print(42)", messages[-2].content)
+        self.assertEqual(messages[-1].text, "See src/app.py.")
+
+    @patch("agent.get_llm")
+    def test_distinct_searches_stay_within_graph_limit(self, get_llm):
+        llm = get_llm.return_value
+        model = llm.bind_tools.return_value
+        model.invoke.side_effect = [
+            request("search_codebase", {"query": str(i)}, str(i)) for i in range(4)
+        ]
+        llm.invoke.return_value = AIMessage(content="Done.")
+        graph = agent.build_agent(self.tools, self.repo)
+        messages = graph.invoke(
+            {"messages": [("user", "loop")]}, config={"recursion_limit": 8}
+        )["messages"]
+        self.assertEqual(self.index.similarity_search.call_count, 3)
+        self.assertEqual(model.invoke.call_count, 3)
+        self.assertEqual(messages[-1].text, "Done.")
+
+    @patch("tools.fetch_recent_commits", return_value=[])
+    @patch("agent.get_llm")
+    def test_parallel_calls_filtered_per_question(self, get_llm, fetch):
+        llm = get_llm.return_value
+        calls = [
+            request("read_file", {"file_path": "src/app.py"}, "1"),
+            request("get_recent_commits", {}, "2"),
+            request("get_recent_commits", {}, "3"),
+            request("search_codebase", {"query": "output"}, "4"),
+            request("search_codebase", {"query": "extra"}, "5"),
+        ]
+        llm.bind_tools.return_value.invoke.return_value = AIMessage(
+            content="", tool_calls=[m.tool_calls[0] for m in calls]
+        )
+        llm.invoke.return_value = AIMessage(content="Done.")
+        graph = agent.build_agent(self.tools, self.repo)
+        history = []
+        for _ in range(2):
+            history = graph.invoke(
+                {"messages": [*history, ("user", "Read src/app.py and check changes")]},
+                config={"recursion_limit": 8},
+            )["messages"]
+            self.assertEqual(
+                [m.tool_call_id for m in history[-6:] if isinstance(m, ToolMessage)],
+                ["explicit_read", "2", "4"],
             )
+            self.assertEqual(history[-1].text, "Done.")
+        self.assertEqual(fetch.call_count, 2)
+        self.assertEqual(self.index.similarity_search.call_count, 2)

@@ -13,7 +13,7 @@ from ollama import ResponseError
 from requests import RequestException
 
 from github_loader import load_repository, parse_github_url
-from prompts import AGENT_SYSTEM_PROMPT
+from prompts import AGENT_SYSTEM_PROMPT, NO_EVIDENCE
 from rag import (
     EmbeddingError,
     build_vector_store,
@@ -24,6 +24,20 @@ from rag import (
 )
 from tools import create_tools
 
+# Three model/tool rounds plus a final answer fit within eight graph steps.
+MAX_TOOL_CALLS = 3
+
+
+def call_key(call: dict) -> tuple:
+    """Compare effective arguments, ignoring provider IDs and extra fields."""
+    name = call["name"]
+    args = call["args"]
+    if name == "search_codebase":
+        return name, " ".join(str(args.get("query", "")).casefold().split())
+    if name == "read_file":
+        return name, str(args.get("file_path", ""))
+    return (name,)
+
 
 class AgentState(TypedDict):
     messages: Annotated[list[BaseMessage], add_messages]
@@ -31,9 +45,20 @@ class AgentState(TypedDict):
 
 def build_agent(tools: list[BaseTool], repository: dict):
     """Route requests between the chat model and repository tools."""
-    model = get_llm().bind_tools(tools)
+    llm = get_llm()
+    model = llm.bind_tools(tools)
     paths = "\n".join(file["path"] for file in repository["files"])
     system = SystemMessage(content=f"{AGENT_SYSTEM_PROMPT}\nAvailable files:\n{paths}")
+
+    def finish(messages: list[BaseMessage]) -> AIMessage:
+        # Use the model without tools so the next response ends the graph.
+        instruction = SystemMessage(
+            content=system.text + "\nTool use is complete. "
+            "Answer now using the evidence already gathered for this question. "
+            "Cite paths or commit SHAs and explain any gaps."
+        )
+        answer = llm.invoke([instruction, *messages])
+        return AIMessage(content=answer.text.strip() or NO_EVIDENCE)
 
     def chatbot(state: AgentState) -> dict:
         # Honor explicit "read <path>" requests before any semantic search.
@@ -55,8 +80,34 @@ def build_agent(tools: list[BaseTool], repository: dict):
                         ],
                     )
                     return {"messages": [request]}
-        response = model.invoke([system, *state["messages"]])
-        return {"messages": [response]}
+        messages = state["messages"]
+        seen = set()
+        for message in reversed(messages):
+            if isinstance(message, HumanMessage):
+                break
+            if isinstance(message, AIMessage):
+                seen.update(call_key(call) for call in message.tool_calls)
+
+        if len(seen) < MAX_TOOL_CALLS:
+            response = model.invoke([system, *messages])
+            if not response.tool_calls:
+                return {"messages": [response]}
+
+            fresh = []
+            for call in response.tool_calls:
+                key = call_key(call)
+                if key not in seen:
+                    fresh.append(call)
+                    seen.add(key)
+                if len(seen) == MAX_TOOL_CALLS:
+                    break
+            if fresh:
+                # Keep only requests that will have matching tool results.
+                return {
+                    "messages": [AIMessage(content=response.content, tool_calls=fresh)]
+                }
+
+        return {"messages": [finish(messages)]}
 
     graph = StateGraph(AgentState)
     graph.add_node("chatbot", chatbot)
