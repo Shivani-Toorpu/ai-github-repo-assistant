@@ -86,7 +86,7 @@ flowchart LR
 
 **Search.** Each file becomes a LangChain document with its path, repository and branch. Ollama uses 1,500-character chunks with 200 characters of overlap. MiniLM uses a tokenizer with a 220-token target and 30-token overlap. FAISS returns up to four matches per query.
 
-**Chat.** Start with `Read tools.py and explain the three tools` on this repository to inspect the exact file first. For open-ended questions the model can search for a feature and then read the matching file. The interface shows which tools ran. Each question allows up to three distinct tool calls. If the model only requests duplicates or uses all three calls, it answers from the evidence already gathered.
+**Chat.** Start with `Read tools.py and explain the three tools` on this repository to inspect the exact file first. For explanations, a unique acronym match such as RAG in `rag.py` can also trigger a direct read. Otherwise the model can search for a feature and read the matching file. The interface shows which tools ran. Each question allows up to three distinct tool calls. If the model only requests duplicates or uses all three calls, it answers from the evidence already gathered.
 
 **Documentation.** The assistant uses metadata, file paths and excerpts from important files instead of relying on a single search. It extracts recognized setup commands from source READMEs. Review commands and generated claims against the source before using them.
 

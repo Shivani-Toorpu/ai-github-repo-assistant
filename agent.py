@@ -1,5 +1,6 @@
 import re
 import sys
+from pathlib import PurePosixPath
 from typing import Annotated, TypedDict
 
 from groq import APIError
@@ -39,6 +40,23 @@ def call_key(call: dict) -> tuple:
     return (name,)
 
 
+def first_read(question: str, paths: list[str]) -> str | None:
+    """Skip model routing for explicit reads or one unambiguous module name."""
+    for path in paths:
+        pattern = r"(?i:^(?:please )?read (?:the file )?)`?" + re.escape(path)
+        if re.match(pattern + r"`?(?:\s|[,.?!:]?$)", question):
+            return path
+
+    if not re.match(r"(?i)^(?:please )?(?:explain|how|describe)\b", question):
+        return None
+    if re.search(r"(?i)\b(?:commit[s]?|changes|latest|recent)\b", question):
+        return None
+    # An acronym like JWT can identify jwt.py without a vector search.
+    acronyms = {word.lower() for word in re.findall(r"\b[A-Z]{3,}\b", question)}
+    matches = [path for path in paths if PurePosixPath(path).stem.lower() in acronyms]
+    return matches[0] if len(matches) == 1 else None
+
+
 class AgentState(TypedDict):
     messages: Annotated[list[BaseMessage], add_messages]
 
@@ -47,7 +65,8 @@ def build_agent(tools: list[BaseTool], repository: dict):
     """Route requests between the chat model and repository tools."""
     llm = get_llm()
     model = llm.bind_tools(tools)
-    paths = "\n".join(file["path"] for file in repository["files"])
+    file_paths = [file["path"] for file in repository["files"]]
+    paths = "\n".join(file_paths)
     system = SystemMessage(content=f"{AGENT_SYSTEM_PROMPT}\nAvailable files:\n{paths}")
 
     def finish(messages: list[BaseMessage]) -> AIMessage:
@@ -61,25 +80,22 @@ def build_agent(tools: list[BaseTool], repository: dict):
         return AIMessage(content=answer.text.strip() or NO_EVIDENCE)
 
     def chatbot(state: AgentState) -> dict:
-        # Honor explicit "read <path>" requests before any semantic search.
         # After ToolNode runs, the last message is a tool result, so this runs once.
         latest = state["messages"][-1]
         if isinstance(latest, HumanMessage):
-            for file in repository["files"]:
-                path = file["path"]
-                pattern = r"(?i:^(?:please )?read (?:the file )?)`?" + re.escape(path)
-                if re.match(pattern + r"`?(?:\s|[,.?!:]?$)", latest.text):
-                    request = AIMessage(
-                        content="",
-                        tool_calls=[
-                            {
-                                "name": "read_file",
-                                "args": {"file_path": path},
-                                "id": "explicit_read",
-                            }
-                        ],
-                    )
-                    return {"messages": [request]}
+            path = first_read(latest.text, file_paths)
+            if path:
+                request = AIMessage(
+                    content="",
+                    tool_calls=[
+                        {
+                            "name": "read_file",
+                            "args": {"file_path": path},
+                            "id": "explicit_read",
+                        }
+                    ],
+                )
+                return {"messages": [request]}
         messages = state["messages"]
         seen = set()
         for message in reversed(messages):

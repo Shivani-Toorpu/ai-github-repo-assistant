@@ -17,6 +17,14 @@ def request(name, args, call_id="1"):
 
 
 class AgentTests(unittest.TestCase):
+    def test_direct_module_lookup_requires_one_match(self):
+        question = "Explain the RAG pipeline implemented in this project."
+        paths = ["src/rag.py", "app.py"]
+        self.assertEqual(agent.first_read(question, paths), "src/rag.py")
+        self.assertIsNone(agent.first_read(question, paths + ["other/rag.py"]))
+        self.assertIsNone(agent.first_read("Explain recent changes to RAG", paths))
+        self.assertIsNone(agent.first_read("How is JWT validated?", paths))
+
     def setUp(self):
         self.repo = {"files": [{"path": "src/app.py", "content": "print(42)"}]}
         self.index = Mock()
