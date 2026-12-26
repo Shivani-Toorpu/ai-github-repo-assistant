@@ -19,3 +19,6 @@ __pycache__/
 
 # Vector database
 faiss_index/
+
+# AI-generated documentation
+generated_README.md

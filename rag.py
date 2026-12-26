@@ -1,10 +1,13 @@
 import argparse
 import os
 import re
+import sys
+from pathlib import Path, PurePosixPath
 
 from groq import APIError
 from langchain_community.vectorstores import FAISS
 from langchain_core.documents import Document
+from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.output_parsers import StrOutputParser
 from langchain_core.runnables import Runnable
 from langchain_groq import ChatGroq
@@ -13,8 +16,11 @@ from langchain_text_splitters import RecursiveCharacterTextSplitter
 from ollama import ResponseError
 from requests import RequestException
 
-from github_loader import load_repository
-from prompts import NO_EVIDENCE, QA_PROMPT
+from github_loader import file_priority, load_repository
+from prompts import NO_EVIDENCE, OVERVIEW_PROMPT, QA_PROMPT, README_PROMPT
+
+MAX_CHARS_PER_FILE = 2000
+MAX_CONTEXT_CHARS = 12000
 
 
 def create_documents(repository: dict | list[dict[str, str]]) -> list[Document]:
@@ -87,16 +93,93 @@ def format_context(results: list[Document]) -> str:
     return "\n\n".join(snippets)
 
 
-def build_qa_chain() -> Runnable:
-    """Use Groq if configured, otherwise generate answers locally."""
+def get_llm() -> BaseChatModel:
+    """Use the same provider for questions and documentation."""
     if os.getenv("GROQ_API_KEY", "").strip():
-        print("Groq will receive your questions and retrieved code snippets.")
-        llm = ChatGroq(model="openai/gpt-oss-120b", temperature=0)
-    else:
-        print("Using local Ollama (llama3.2) for answers.")
-        llm = ChatOllama(model="llama3.2", temperature=0)
+        print("Groq will receive the prompt and selected repository content.")
+        return ChatGroq(model="openai/gpt-oss-120b", temperature=0)
+    print("Using local Ollama (llama3.2).")
+    return ChatOllama(model="llama3.2", temperature=0)
 
-    return QA_PROMPT | llm | StrOutputParser()
+
+def build_qa_chain() -> Runnable:
+    return QA_PROMPT | get_llm() | StrOutputParser()
+
+
+def build_repo_context(repository: dict) -> str:
+    """Combine metadata, paths and bounded excerpts without building an index."""
+    info = repository["metadata"]
+    files = sorted(repository["files"], key=file_priority)
+    sections = [
+        f"Project name: {info['name']}",
+        f"Description: {info.get('description') or 'Unknown'}",
+        f"Primary language: {info.get('language') or 'Unknown'}",
+        f"Default branch: {info['default_branch']}",
+        "Available files:\n" + "\n".join(file["path"] for file in files),
+    ]
+    # Include a few source samples when there are no recognized entry points.
+    selected = [file for file in files if file_priority(file) < 2]
+    for file in selected or files[:3]:
+        sections.append(f"File: {file['path']}\n{file['content'][:MAX_CHARS_PER_FILE]}")
+    return "\n\n".join(sections)[:MAX_CONTEXT_CHARS]
+
+
+def setup_notes(repository: dict) -> str:
+    """Quote common install/run commands only when present in a source README."""
+    notes = ["## Installation and usage"]
+    for file in repository["files"]:
+        if PurePosixPath(file["path"]).name.lower() not in {"readme", "readme.md"}:
+            continue
+        for line in file["content"].splitlines():
+            command = line.strip().strip("`").removeprefix("$ ")
+            if re.fullmatch(
+                r"npm (install|ci|start|run [\w-]+)|"
+                r"(python -m )?pip install -r requirements\.txt|"
+                r"(python3?|node|streamlit run) [\w./-]+\.(py|js)",
+                command,
+            ):
+                notes.append(f"- `{command}` (from `{file['path']}`)")
+    if len(notes) == 1:
+        notes.append(
+            "No recognized setup or usage commands found in the available README files."
+        )
+    return "\n".join(notes)
+
+
+def finish_document(text: str, repository: dict) -> str:
+    """Keep command examples separate from model-generated prose."""
+    lines = []
+    in_block = False
+    for line in text.splitlines():
+        if line.strip().startswith(("```", "~~~")):
+            in_block = not in_block
+        elif not in_block and not re.search(
+            r"git clone|\./[\w-]+\.sh|\b(npm|pip|python3?|node|cd) [\w./-]+\b", line
+        ):
+            lines.append(line)
+    return "\n".join(lines).strip() + "\n\n" + setup_notes(repository)
+
+
+def generate_overview(repository: dict) -> str:
+    chain = OVERVIEW_PROMPT | get_llm() | StrOutputParser()
+    return finish_document(
+        chain.invoke({"context": build_repo_context(repository)}), repository
+    )
+
+
+def generate_readme(repository: dict) -> str:
+    chain = README_PROMPT | get_llm() | StrOutputParser()
+    return finish_document(
+        chain.invoke({"context": build_repo_context(repository)}), repository
+    )
+
+
+def save_readme(content: str) -> Path:
+    """Save documentation without replacing an existing file."""
+    path = Path("generated_README.md")
+    with path.open("x", encoding="utf-8") as output:
+        output.write(content)
+    return path
 
 
 def format_answer(answer: str, results: list[Document]) -> str:
@@ -142,6 +225,10 @@ def main() -> None:
         action="store_true",
         help="Show matching chunks without generating an answer.",
     )
+    mode.add_argument("--overview", action="store_true", help="Explain the project.")
+    mode.add_argument(
+        "--readme", action="store_true", help="Generate a Markdown README."
+    )
     args = parser.parse_args()
 
     url = input("Enter GitHub repository URL: ")
@@ -149,6 +236,27 @@ def main() -> None:
         repository = load_repository(url)
     except (ValueError, RequestException) as error:
         raise SystemExit(f"Could not load repository: {error}") from error
+
+    if args.overview or args.readme:
+        if not repository["files"]:
+            print("No supported files available.")
+            return
+        try:
+            if args.overview:
+                print(generate_overview(repository))
+            else:
+                readme = generate_readme(repository)
+                print(readme)
+                print(f"README saved to {save_readme(readme)}")
+        except FileExistsError:
+            raise SystemExit(
+                "generated_README.md already exists. No file was overwritten."
+            ) from None
+        except APIError as error:
+            raise SystemExit(f"Groq request failed: {type(error).__name__}") from error
+        except OSError as error:
+            raise SystemExit(f"Documentation generation failed: {error}") from error
+        return
 
     documents = create_documents(repository)
     print(f"Documents created: {len(documents)}")
@@ -197,6 +305,8 @@ def main() -> None:
 
 
 if __name__ == "__main__":
+    # Windows output pipes may not support every character in Markdown.
+    sys.stdout.reconfigure(errors="replace")
     try:
         main()
     except (ConnectionError, ResponseError) as error:

@@ -27,13 +27,24 @@ ALLOWED_EXTENSIONS = {
     ".cpp",
     ".c",
 }
-ALLOWED_FILENAMES = {
-    "README",
+IMPORTANT_FILES = {
+    "readme",
+    "readme.md",
     "package.json",
     "requirements.txt",
     "pyproject.toml",
-    "Dockerfile",
+    "dockerfile",
     "pom.xml",
+    "main.py",
+    "app.py",
+    "server.js",
+    "index.js",
+    "app.js",
+    "app.jsx",
+    "main.jsx",
+    "index.ts",
+    "main.ts",
+    "app.tsx",
 }
 EXCLUDED_DIRECTORIES = {
     "node_modules",
@@ -154,14 +165,28 @@ def is_valid_file(item: dict) -> bool:
     if item.get("size", 0) > MAX_FILE_SIZE:
         return False
 
-    return path.suffix.lower() in ALLOWED_EXTENSIONS or path.name in ALLOWED_FILENAMES
+    return (
+        path.suffix.lower() in ALLOWED_EXTENSIONS
+        or path.name.lower() in IMPORTANT_FILES
+    )
+
+
+def file_priority(item: dict) -> int:
+    """Prefer root documentation, manifests and entry points over nested copies."""
+    path = PurePosixPath(item["path"])
+    if path.name.lower() in IMPORTANT_FILES:
+        return 0 if len(path.parts) == 1 else 1
+    return 2
 
 
 def filter_files(tree: list[dict]) -> list[dict]:
     """Limit the number of individual GitHub blob requests."""
     files = [item for item in tree if is_valid_file(item)]
     if len(files) > MAX_FILES:
-        print(f"Selecting the first {MAX_FILES} of {len(files)} eligible files.")
+        files.sort(key=file_priority)
+        print(
+            f"Selecting {MAX_FILES} of {len(files)} eligible files, prioritizing key files."
+        )
     return files[:MAX_FILES]
 
 
