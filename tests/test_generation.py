@@ -50,6 +50,12 @@ class GenerationTests(unittest.TestCase):
             self.assertEqual(output.read_text(encoding="utf-8"), "# Demo")
             self.assertEqual(Path("README.md").read_text(encoding="utf-8"), "Original")
 
+    def test_streamlit_launch_command_from_readme(self):
+        self.repo["files"] = [
+            {"path": "README.md", "content": "python -m streamlit run app.py"}
+        ]
+        self.assertIn("python -m streamlit run app.py", rag.setup_notes(self.repo))
+
     def test_modes_bypass_index_and_only_readme_saves(self):
         for mode in ["--overview", "--readme"]:
             with (

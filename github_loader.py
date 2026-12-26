@@ -92,15 +92,6 @@ def parse_github_url(url: str) -> tuple[str, str]:
     return owner, repo
 
 
-# Understand urlparse()
-# parsed_url = urlparse("https://github.com/facebook/react")
-# Attribute         | Value
-# ------------------------------------
-# parsed_url.scheme | https
-# parsed_url.netloc | github.com
-# parsed_url.path   | /facebook/react
-
-
 def github_get(endpoint: str) -> dict | list[dict]:
     """Send a GET request to the GitHub API."""
 
@@ -197,7 +188,9 @@ def is_valid_file(item: dict) -> bool:
     path = PurePosixPath(item["path"])
     if any(part in EXCLUDED_DIRECTORIES for part in path.parts):
         return False
-    if path.name.startswith(".env") or path.name.endswith((".min.js", ".min.css")):
+    if any(part.lower().startswith(".env") for part in path.parts):
+        return False
+    if path.name.lower().endswith((".min.js", ".min.css")):
         return False
     if item.get("size", 0) > MAX_FILE_SIZE:
         return False

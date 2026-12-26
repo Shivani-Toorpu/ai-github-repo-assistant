@@ -46,7 +46,8 @@ README_PROMPT = ChatPromptTemplate.from_messages(
             "system",
             DOC_RULES + " Write a GitHub README. Return only Markdown starting with "
             "the project name as a level-one heading. Include description, features, tech stack, "
-            "project structure and environment variable names where applicable. "
+            "and project structure. Do not list environment variables or guess configuration. "
+            "Do not include empty headings. "
             "Do not wrap the whole README in a code block.",
         ),
         ("human", "Repository information:\n{context}"),

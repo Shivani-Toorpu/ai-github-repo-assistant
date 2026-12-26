@@ -135,7 +135,7 @@ def setup_notes(repository: dict) -> str:
             if re.fullmatch(
                 r"npm (install|ci|start|run [\w-]+)|"
                 r"(python -m )?pip install -r requirements\.txt|"
-                r"(python3?|node|streamlit run) [\w./-]+\.(py|js)",
+                r"(python3?|node|(?:python -m )?streamlit run) [\w./-]+\.(py|js)",
                 command,
             ):
                 notes.append(f"- `{command}` (from `{file['path']}`)")
