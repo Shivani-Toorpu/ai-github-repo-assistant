@@ -2,13 +2,11 @@
 
 Explore a small public GitHub repository from a Streamlit chat. Ask where a feature lives, open a file by path, or inspect the latest commit. The same workspace generates a project overview and a downloadable README.
 
-[Local setup](#run-locally) · [Cloud setup](#deploy-on-streamlit-community-cloud) · [Examples](#try-it) · [Architecture](#how-it-works) · [Tests](#development)
-
-![GitHub Repository Assistant start screen](docs/screenshots/home.png)
+**[Open the live app](https://ai-app-repo-assistant.streamlit.app/)** · [Examples](#try-it) · [How it works](#how-it-works) · [Local setup](#run-locally) · [Cloud setup](#deploy-on-streamlit-community-cloud)
 
 ## Run locally
 
-Tested with Python 3.13 on Windows. Install [Git](https://git-scm.com/downloads), [Python](https://www.python.org/downloads/) and [Ollama](https://ollama.com/download). Start Ollama before loading a repository.
+These PowerShell commands use Python 3.13 on Windows. Install [Git](https://git-scm.com/downloads), [Python](https://www.python.org/downloads/) and [Ollama](https://ollama.com/download). Start Ollama before loading a repository.
 
 ```powershell
 git clone https://github.com/Shivani-Toorpu/ai-github-repo-assistant.git
@@ -53,12 +51,14 @@ The first analysis downloads [MiniLM](https://huggingface.co/sentence-transforme
 
 1. Paste `https://github.com/pypa/sampleproject` into **Public GitHub URL** at the top of the page and click **Analyze repository**. Open **Indexed files** to check coverage.
 2. Ask **What does add_one(7) return in src/sample/simple.py?** Compare the answer with [the source](https://github.com/pypa/sampleproject/blob/main/src/sample/simple.py).
-3. Ask **Where is it tested?** The agent receives the last five completed exchanges for follow-up questions.
+3. Ask **How would the result change if I passed 10 instead?** The agent receives the last five completed exchanges for follow-up questions.
 4. Open **Overview** or **README** and click the generation button. Review the Markdown before downloading it. The download does not modify the repository.
 
 **Clear chat** keeps the index and documentation. **Reset repository** clears them. A successful repository switch starts a fresh conversation.
 
 ### Screenshots from the previous layout
+
+![GitHub Repository Assistant start screen](docs/screenshots/home.png)
 
 The chat example reads a file in [octocat/Hello-World](https://github.com/octocat/Hello-World). The overview and README examples show the assistant analyzing its own repository using local Ollama.
 
@@ -68,12 +68,27 @@ The chat example reads a file in [octocat/Hello-World](https://github.com/octoca
 
 ## How it works
 
-```mermaid
-flowchart LR
-    A[GitHub repository] --> B[Analyze files]
-    B --> C[Ask about code or commits]
-    B --> D[Generate an overview or README]
-```
+### Loading a repository
+
+When you select **Analyze repository**, the app fetches the default branch and file list through the GitHub API. It downloads up to 30 eligible files, giving priority to documentation, dependency manifests and entry points. Open **Indexed files** to see which files the assistant can read.
+
+### Finding relevant code
+
+The app splits each file into overlapping snippets and keeps the original path with each one. An embedding model converts each snippet into a numerical vector that represents its meaning. FAISS stores these vectors in memory for the current session.
+
+Suppose you ask, **Where does the app load files from GitHub?** The search tool converts your question into a vector and retrieves up to four similar snippets. The language model uses those snippets to explain the code and cite the relevant files. This combination of retrieval and answer generation is called retrieval-augmented generation (RAG).
+
+### Choosing a tool
+
+LangGraph coordinates the model and three tools. The agent can search by meaning, read a file by its exact path or fetch recent commits. For example, **Read tools.py and explain the three tools** opens the file directly. **What changed in the latest commit?** uses GitHub's commit history and available patch excerpts.
+
+The chat shows which tools ran. Each question allows up to three distinct calls. If the model requests only duplicates or uses all three calls, it answers using the evidence already collected.
+
+### Generating documentation
+
+**Overview** and **README** use repository metadata, the file list and excerpts from key files to describe the project as a whole. The app extracts setup commands it recognizes from the original README. You can preview the generated Markdown and download it without modifying the source repository.
+
+### Code structure
 
 | Module | Responsibility |
 | --- | --- |
@@ -83,12 +98,6 @@ flowchart LR
 | [agent.py](agent.py) | LangGraph loop between the chat model and tool execution |
 | [tools.py](tools.py) | Semantic search, exact path lookup and recent commit tools |
 | [prompts.py](prompts.py) | Instructions for Q&A, agent chat, overviews and READMEs |
-
-**Search.** Each file becomes a LangChain document with its path, repository and branch. Ollama uses 1,500-character chunks with 200 characters of overlap. MiniLM uses a tokenizer with a 220-token target and 30-token overlap. FAISS returns up to four matches per query.
-
-**Chat.** Start with `Read tools.py and explain the three tools` on this repository to inspect the exact file first. For explanations, a unique acronym match such as RAG in `rag.py` can also trigger a direct read. Otherwise the model can search for a feature and read the matching file. The interface shows which tools ran. Each question allows up to three distinct tool calls. If the model only requests duplicates or uses all three calls, it answers from the evidence already gathered.
-
-**Documentation.** The assistant uses metadata, file paths and excerpts from important files instead of relying on a single search. It extracts recognized setup commands from source READMEs. Review commands and generated claims against the source before using them.
 
 ## Command-line modes
 
@@ -103,17 +112,6 @@ Run these from the repository root with the virtual environment active. Each com
 | `python rag.py --overview` | Generate an overview without indexing |
 | `python rag.py --readme` | Create `generated_README.md` without overwriting an existing file |
 | `python agent.py` | Run the tool-calling agent in the terminal |
-
-## Development
-
-```powershell
-python -m pip install -r requirements-dev.txt
-python -m unittest discover -s tests -v
-python -m ruff check .
-python -m ruff format --check .
-```
-
-The [tests](tests/) run offline with simulated API and model responses. They exercise document conversion, FAISS retrieval, citation checks, tool routing, error handling, documentation generation and Streamlit session state.
 
 ## Limitations
 
