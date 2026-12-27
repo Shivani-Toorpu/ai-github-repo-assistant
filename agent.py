@@ -3,8 +3,14 @@ import sys
 from pathlib import PurePosixPath
 from typing import Annotated, TypedDict
 
-from groq import APIError
-from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
+from groq import APIError, BadRequestError
+from langchain_core.messages import (
+    AIMessage,
+    BaseMessage,
+    HumanMessage,
+    SystemMessage,
+    ToolMessage,
+)
 from langchain_core.tools import BaseTool
 from langgraph.errors import GraphRecursionError
 from langgraph.graph import START, StateGraph
@@ -13,7 +19,7 @@ from langgraph.prebuilt import ToolNode, tools_condition
 from requests import RequestException
 
 from github_loader import load_repository, parse_github_url
-from prompts import AGENT_SYSTEM_PROMPT, NO_EVIDENCE
+from prompts import AGENT_SYSTEM_PROMPT, ANSWER_RULES, NO_EVIDENCE
 from rag import (
     EmbeddingError,
     build_vector_store,
@@ -60,6 +66,15 @@ class AgentState(TypedDict):
     messages: Annotated[list[BaseMessage], add_messages]
 
 
+def tool_use_failed(error: BadRequestError) -> bool:
+    """Only recover from Groq's specific tool-generation failure."""
+    body = error.body or {}
+    if not isinstance(body, dict):
+        return False
+    detail = body.get("error", body)
+    return isinstance(detail, dict) and detail.get("code") == "tool_use_failed"
+
+
 def build_agent(tools: list[BaseTool], repository: dict):
     """Route requests between the chat model and repository tools."""
     llm = get_llm()
@@ -69,13 +84,35 @@ def build_agent(tools: list[BaseTool], repository: dict):
     system = SystemMessage(content=f"{AGENT_SYSTEM_PROMPT}\nAvailable files:\n{paths}")
 
     def finish(messages: list[BaseMessage]) -> AIMessage:
-        # Use the model without tools so the next response ends the graph.
-        instruction = SystemMessage(
-            content=system.text + "\nTool use is complete. "
-            "Answer now using the evidence already gathered for this question. "
-            "Cite paths or commit SHAs and explain any gaps."
+        # Start a plain Q&A request. Replaying tool calls can prompt another
+        # tool request even when the final model has no tools bound.
+        turn = max(i for i, m in enumerate(messages) if isinstance(m, HumanMessage))
+        evidence = "\n\n".join(
+            m.text
+            for m in messages[turn:]
+            if isinstance(m, ToolMessage) and m.status != "error"
         )
-        answer = llm.invoke([instruction, *messages])
+        if not evidence.strip():
+            return AIMessage(content=NO_EVIDENCE)
+        history = [
+            m
+            for m in messages[:turn]
+            if isinstance(m, HumanMessage)
+            or (isinstance(m, AIMessage) and not m.tool_calls)
+        ]
+        question = HumanMessage(
+            content=f"Repository evidence:\n{evidence}\n\nQuestion: {messages[turn].text}"
+        )
+        try:
+            answer = llm.invoke(
+                [SystemMessage(content=ANSWER_RULES), *history, question]
+            )
+        except BadRequestError as error:
+            if not tool_use_failed(error):
+                raise
+            return AIMessage(
+                content="I couldn't verify an answer from the available evidence."
+            )
         return AIMessage(content=answer.text.strip() or NO_EVIDENCE)
 
     def chatbot(state: AgentState) -> dict:
@@ -104,8 +141,27 @@ def build_agent(tools: list[BaseTool], repository: dict):
                 seen.update(call_key(call) for call in message.tool_calls)
 
         if len(seen) < MAX_TOOL_CALLS:
-            response = model.invoke([system, *messages])
+            try:
+                response = model.invoke([system, *messages])
+            except BadRequestError as error:
+                if not tool_use_failed(error):
+                    raise
+                if seen:
+                    return {"messages": [finish(messages)]}
+                # A rejected initial request has no evidence yet. Search once.
+                response = AIMessage(
+                    content="",
+                    tool_calls=[
+                        {
+                            "name": "search_codebase",
+                            "args": {"query": latest.text},
+                            "id": "fallback_search",
+                        }
+                    ],
+                )
             if not response.tool_calls:
+                if not response.text.strip() or response.invalid_tool_calls:
+                    return {"messages": [finish(messages)]}
                 return {"messages": [response]}
 
             fresh = []
