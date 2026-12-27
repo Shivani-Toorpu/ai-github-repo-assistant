@@ -13,9 +13,7 @@ from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.output_parsers import StrOutputParser
 from langchain_core.runnables import Runnable
 from langchain_groq import ChatGroq
-from langchain_ollama import ChatOllama, OllamaEmbeddings
 from langchain_text_splitters import RecursiveCharacterTextSplitter
-from ollama import ResponseError
 from requests import RequestException
 
 from github_loader import file_priority, load_repository
@@ -34,21 +32,9 @@ class EmbeddingError(RuntimeError):
     """A model could not be loaded or run."""
 
 
-def embedding_provider() -> str:
-    provider = os.getenv("EMBEDDING_PROVIDER", "ollama").strip().lower()
-    if provider not in {"ollama", "huggingface"}:
-        raise ConfigurationError("Set EMBEDDING_PROVIDER to ollama or huggingface.")
-    return provider
-
-
 def validate_generation() -> None:
-    if (
-        embedding_provider() == "huggingface"
-        and not os.getenv("GROQ_API_KEY", "").strip()
-    ):
-        raise ConfigurationError(
-            "Generation is unavailable. Configure GROQ_API_KEY in the app secrets."
-        )
+    if not os.getenv("GROQ_API_KEY", "").strip():
+        raise ConfigurationError("Set GROQ_API_KEY in .env or Streamlit secrets.")
 
 
 @lru_cache(maxsize=1)
@@ -58,20 +44,15 @@ def get_tokenizer():
     return AutoTokenizer.from_pretrained(HF_MODEL)
 
 
-@lru_cache(maxsize=2)
-def get_embeddings(provider: str) -> Embeddings:
-    """Reuse model weights across reruns, keeping each FAISS index separate."""
-    if provider == "ollama":
-        return OllamaEmbeddings(model="nomic-embed-text")
-    if provider == "huggingface":
-        from langchain_huggingface import HuggingFaceEmbeddings
+@lru_cache(maxsize=1)
+def get_embeddings() -> Embeddings:
+    from langchain_huggingface import HuggingFaceEmbeddings
 
-        return HuggingFaceEmbeddings(
-            model_name=HF_MODEL,
-            model_kwargs={"device": "cpu"},
-            encode_kwargs={"normalize_embeddings": True, "batch_size": 16},
-        )
-    raise ConfigurationError("Unknown embedding provider.")
+    return HuggingFaceEmbeddings(
+        model_name=HF_MODEL,
+        model_kwargs={"device": "cpu"},
+        encode_kwargs={"normalize_embeddings": True, "batch_size": 16},
+    )
 
 
 def create_documents(repository: dict | list[dict[str, str]]) -> list[Document]:
@@ -114,19 +95,13 @@ def preview_documents(documents: list[Document]) -> None:
 
 def split_documents(documents: list[Document]) -> list[Document]:
     """Split each file separately, keeping its source path on every chunk."""
-    if embedding_provider() == "huggingface":
-        try:
-            splitter = RecursiveCharacterTextSplitter.from_huggingface_tokenizer(
-                get_tokenizer(), chunk_size=220, chunk_overlap=30
-            )
-            return splitter.split_documents(documents)
-        except (ImportError, OSError, RuntimeError, ValueError) as error:
-            raise EmbeddingError("Could not prepare the MiniLM tokenizer.") from error
-    splitter = RecursiveCharacterTextSplitter(
-        chunk_size=1500,
-        chunk_overlap=200,
-    )
-    return splitter.split_documents(documents)
+    try:
+        splitter = RecursiveCharacterTextSplitter.from_huggingface_tokenizer(
+            get_tokenizer(), chunk_size=220, chunk_overlap=30
+        )
+        return splitter.split_documents(documents)
+    except (ImportError, OSError, RuntimeError, ValueError) as error:
+        raise EmbeddingError("Could not prepare the MiniLM tokenizer.") from error
 
 
 def build_vector_store(chunks: list[Document]) -> FAISS:
@@ -134,16 +109,13 @@ def build_vector_store(chunks: list[Document]) -> FAISS:
     if not chunks:
         raise ValueError("No chunks to index.")
 
-    provider = embedding_provider()
-    if provider == "huggingface" and len(chunks) > 500:
+    if len(chunks) > 500:
         raise ConfigurationError(
             "This repository exceeds the CPU demo limit of 500 chunks. Try a smaller repository."
         )
     try:
-        return FAISS.from_documents(chunks, get_embeddings(provider))
+        return FAISS.from_documents(chunks, get_embeddings())
     except (ImportError, OSError, RuntimeError, ValueError) as error:
-        if provider == "ollama":
-            raise
         raise EmbeddingError(
             "Could not run MiniLM. Check the model download and available memory."
         ) from error
@@ -166,11 +138,7 @@ def format_context(results: list[Document]) -> str:
 def get_llm() -> BaseChatModel:
     """Use the same provider for questions and documentation."""
     validate_generation()
-    if os.getenv("GROQ_API_KEY", "").strip():
-        print("Groq will receive the prompt and selected repository content.")
-        return ChatGroq(model="openai/gpt-oss-120b", temperature=0)
-    print("Using local Ollama (llama3.2).")
-    return ChatOllama(model="llama3.2", temperature=0)
+    return ChatGroq(model="openai/gpt-oss-120b", temperature=0)
 
 
 def build_qa_chain() -> Runnable:
@@ -302,6 +270,9 @@ def main() -> None:
     )
     args = parser.parse_args()
 
+    if not (args.documents_only or args.search_only):
+        validate_generation()
+        print("Groq receives your prompts and selected repository content.")
     url = input("Enter GitHub repository URL: ")
     try:
         repository = load_repository(url)
@@ -345,7 +316,7 @@ def main() -> None:
         print("No chunks to index.")
         return
     print(f"Chunks created: {len(chunks)}")
-    print(f"Generating embeddings with {embedding_provider()}...")
+    print("Generating embeddings with MiniLM...")
     vector_store = build_vector_store(chunks)
     print(f"Vectors stored: {vector_store.index.ntotal}")
     chain = None if args.search_only else build_qa_chain()
@@ -382,9 +353,3 @@ if __name__ == "__main__":
         main()
     except (ConfigurationError, EmbeddingError) as error:
         raise SystemExit(str(error)) from error
-    except (ConnectionError, ResponseError) as error:
-        raise SystemExit(
-            f"Ollama error: {error}\nCheck that Ollama is running and "
-            "use 'ollama list' to check for nomic-embed-text. "
-            "Only local answer generation also requires llama3.2."
-        ) from error

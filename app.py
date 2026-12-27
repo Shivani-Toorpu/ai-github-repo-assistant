@@ -1,13 +1,11 @@
 """Run with python -m streamlit run app.py."""
 
-import os
 from time import monotonic
 
 import streamlit as st
 from groq import APIError, RateLimitError
 from langchain_core.messages import AIMessage, HumanMessage
 from langgraph.errors import GraphRecursionError
-from ollama import ResponseError
 from requests import RequestException
 
 from agent import build_agent
@@ -17,7 +15,6 @@ from rag import (
     EmbeddingError,
     build_vector_store,
     create_documents,
-    embedding_provider,
     generate_overview,
     generate_readme,
     split_documents,
@@ -28,8 +25,6 @@ from tools import create_tools
 state = st.session_state
 MODEL_ERRORS = (
     APIError,
-    ConnectionError,
-    ResponseError,
     GraphRecursionError,
     ConfigurationError,
     EmbeddingError,
@@ -66,18 +61,15 @@ def model_error(error: Exception) -> None:
         st.error("The agent reached its step limit. Try a more specific question.")
     elif isinstance(error, APIError):
         st.error("Groq request failed. Check your connection, API key and quota.")
-    else:
-        st.error("Check that Ollama is running and the required models are installed.")
 
 
 def allow_generation() -> bool:
     """Limit accidental repeated cloud requests within one browser session."""
-    if embedding_provider() == "huggingface":
-        now = monotonic()
-        if now - state.get("last_generation", -5) < 5:
-            st.warning("Please wait a few seconds before generating again.")
-            return False
-        state.last_generation = now
+    now = monotonic()
+    if now - state.get("last_generation", -5) < 5:
+        st.warning("Please wait a few seconds before generating again.")
+        return False
+    state.last_generation = now
     return True
 
 
@@ -127,7 +119,6 @@ def display_repository_info() -> None:
 
 def render_repository_form() -> None:
     try:
-        provider = embedding_provider()
         validate_generation()
     except ConfigurationError as error:
         model_error(error)
@@ -141,20 +132,12 @@ def render_repository_form() -> None:
                 placeholder="https://github.com/owner/repo",
             )
             submit = st.form_submit_button("Analyze repository", type="primary")
-        model = (
-            "Hugging Face / MiniLM (CPU)"
-            if provider == "huggingface"
-            else "Ollama / nomic-embed-text"
-        )
-        cloud = bool(os.getenv("GROQ_API_KEY", "").strip())
-        generation = "Groq / GPT-OSS-120B" if cloud else "Local Ollama / llama3.2"
         st.caption(
-            f"Up to {MAX_FILES} eligible files · Embeddings: {model} · Generation: {generation}"
+            f"Up to {MAX_FILES} eligible files · Embeddings: MiniLM (CPU) · Generation: Groq / GPT-OSS-120B"
         )
-        if cloud:
-            st.caption(
-                "Groq receives your questions, recent chat history and selected repository content."
-            )
+        st.caption(
+            "Groq receives your questions, recent chat history and selected repository content."
+        )
 
     if submit:
         try:

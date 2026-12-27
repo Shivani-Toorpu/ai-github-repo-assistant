@@ -10,7 +10,6 @@ from langgraph.errors import GraphRecursionError
 from langgraph.graph import START, StateGraph
 from langgraph.graph.message import add_messages
 from langgraph.prebuilt import ToolNode, tools_condition
-from ollama import ResponseError
 from requests import RequestException
 
 from github_loader import load_repository, parse_github_url
@@ -144,6 +143,7 @@ def display_tool_calls(messages: list[BaseMessage]) -> None:
 
 def main() -> None:
     validate_generation()
+    print("Groq receives your questions and selected repository content.")
     url = input("Enter GitHub repository URL: ")
     owner, repo = parse_github_url(url)
     repository = load_repository(url)
@@ -187,5 +187,3 @@ if __name__ == "__main__":
         raise SystemExit(str(error)) from error
     except (ValueError, RequestException) as error:
         raise SystemExit(f"Could not process repository: {error}") from error
-    except (ConnectionError, ResponseError) as error:
-        raise SystemExit(f"Check Ollama and the installed models: {error}") from error

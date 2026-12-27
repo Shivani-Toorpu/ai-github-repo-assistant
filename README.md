@@ -6,7 +6,7 @@ Explore a small public GitHub repository from a Streamlit chat. Ask where a feat
 
 ## Run locally
 
-These PowerShell commands use Python 3.13 on Windows. Install [Git](https://git-scm.com/downloads), [Python](https://www.python.org/downloads/) and [Ollama](https://ollama.com/download). Start Ollama before loading a repository.
+These PowerShell commands use Python 3.13 on Windows. Install [Git](https://git-scm.com/downloads) and [Python](https://www.python.org/downloads/). Get a [Groq API key](https://console.groq.com/keys) for chat and documentation generation.
 
 ```powershell
 git clone https://github.com/Shivani-Toorpu/ai-github-repo-assistant.git
@@ -14,24 +14,19 @@ cd ai-github-repo-assistant
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt
-ollama pull nomic-embed-text
-ollama pull llama3.2
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+notepad .env
+```
+
+Set `GROQ_API_KEY` in `.env`, save the file and start the app.
+
+```powershell
 python -m streamlit run app.py
 ```
 
-Open [localhost:8501](http://localhost:8501). The default setup uses local models. GitHub requests still require internet access.
+Open [localhost:8501](http://localhost:8501). Hugging Face MiniLM runs on your CPU and FAISS stores the index in memory. Groq's `openai/gpt-oss-120b` receives questions, recent chat history and selected repository content for generation.
 
-### Optional configuration
-
-Copy `.env.example` to `.env` if you want to configure a provider. Keep the file private and restart Streamlit after editing it.
-
-| Variable | Effect |
-| --- | --- |
-| `EMBEDDING_PROVIDER` | Defaults to `ollama`. Set to `huggingface` to embed with MiniLM on the CPU. |
-| `GITHUB_TOKEN` | Authenticates GitHub API requests. A token with read access to public repositories is sufficient. |
-| `GROQ_API_KEY` | Selects Groq's `openai/gpt-oss-120b` for generation. Questions, recent conversation and selected repository content are sent to Groq. Leave empty for local `llama3.2`. |
-
-You can skip pulling `llama3.2` when using Groq. With Hugging Face embeddings and Groq generation, no Ollama service is needed.
+Keep `.env` private. Optionally add `GITHUB_TOKEN` for authenticated GitHub API requests. Restart Streamlit after changing keys.
 
 ## Deploy on Streamlit Community Cloud
 
@@ -39,13 +34,12 @@ You can skip pulling `llama3.2` when using Groq. With Hugging Face embeddings an
 2. In **Advanced settings**, select Python 3.13 and enter the following root-level secrets. Replace the placeholder in the dashboard only.
 
 ```toml
-EMBEDDING_PROVIDER = "huggingface"
 GROQ_API_KEY = "replace-with-your-key"
 ```
 
 3. Optionally add a read-only `GITHUB_TOKEN` for public repositories. Deploy and try the sample below. Never commit keys or `.streamlit/secrets.toml`.
 
-The first analysis downloads [MiniLM](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2). Model weights are reused across sessions. Each session keeps its own index and messages. Cloud mode caps indexing at 500 chunks and spaces generation requests five seconds apart per session. Public visitors share the configured API quotas. Set provider-side spending limits before sharing the link.
+The first analysis downloads [MiniLM](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2). Model weights are reused across sessions. Each session keeps its own index and messages. The app caps indexing at 500 chunks and spaces generation requests five seconds apart per session. Public visitors share the configured API quotas. Set provider-side spending limits before sharing the link.
 
 ## Try it
 
@@ -60,7 +54,7 @@ The first analysis downloads [MiniLM](https://huggingface.co/sentence-transforme
 
 ![GitHub Repository Assistant start screen](docs/screenshots/home.png)
 
-The chat example reads a file in [octocat/Hello-World](https://github.com/octocat/Hello-World). The overview and README examples show the assistant analyzing its own repository using local Ollama.
+The chat example reads a file in [octocat/Hello-World](https://github.com/octocat/Hello-World). The overview and README examples show the assistant analyzing its own repository.
 
 | Chat and tool usage | Project overview | Markdown preview and download |
 | --- | --- | --- |
