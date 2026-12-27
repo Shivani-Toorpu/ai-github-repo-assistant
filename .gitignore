@@ -14,7 +14,6 @@ __pycache__/
 *.py[cod]
 
 # Development tools
-/tests/
 .ruff_cache/
 .pytest_cache/
 .coverage
@@ -36,3 +35,9 @@ faiss_index/
 
 # AI-generated documentation
 generated_README.md
+
+# Local evaluation
+/evals/eval_results.json
+/evaluation_results.txt
+/evaluation_results_groq.txt
+/evaluation_results_groq_fixed.txt

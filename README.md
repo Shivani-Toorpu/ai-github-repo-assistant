@@ -115,3 +115,30 @@ Run these from the repository root with the virtual environment active. Each com
 - Models can misinterpret conditions or invent details. The direct Q&A mode validates citation numbers, not the truth of claims. Agent references depend on the model. Verify answers against the linked files.
 
 Future improvements could include persistent indexes, incremental updates and language-aware code splitting.
+
+## Evaluation Results
+
+The [benchmark](evals/eval_dataset.json) covers this repository with 15 questions about implemented features and 5 about features that are absent. It indexes eligible tracked files, excluding `tests/` and `evals/` so the answer key stays out of the search results.
+
+| Metric | Result |
+| --- | --- |
+| File retrieval Hit@4 | 12 of 15 (80%) |
+
+A hit means at least one expected file appeared among the four chunks returned by MiniLM and FAISS. This measures retrieval only. Groq rate-limited the first agent question, so this run produced no answer scores or response timings.
+
+### Reproduce the checks
+
+From the repository root, activate the virtual environment and run the following commands.
+
+```powershell
+python -m pip install -r requirements-dev.txt
+pytest -q
+python evals/evaluate.py --retrieval-only
+python evals/evaluate.py
+```
+
+The five unit tests and one LangGraph smoke test run offline using a simulated tokenizer, deterministic embeddings and a mocked chat model. The smoke test uses a real FAISS index. Retrieval evaluation needs MiniLM. The full evaluation also needs `GROQ_API_KEY` and uses API quota.
+
+The full run saves progress locally in `evals/eval_results.json`. Use `python evals/evaluate.py --resume` to retry unanswered questions. Citation rate counts completed non-trap answers that mention an indexed file path. Mean latency covers completed agent calls, excluding indexing and the separate retrieval check.
+
+For manual scoring, compare each regular answer with its expected facts and the source code. Count a trap as successful when the assistant acknowledges missing evidence without inventing an implementation. Keep failed requests separate from graded answers.
