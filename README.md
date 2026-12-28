@@ -2,7 +2,7 @@
 
 Explore a small public GitHub repository from a Streamlit chat. Ask where a feature lives, open a file by path, or inspect the latest commit. The same workspace generates a project overview and a downloadable README.
 
-**[Open the live app](https://ai-app-repo-assistant.streamlit.app/)** · [Examples](#try-it) · [How it works](#how-it-works) · [Local setup](#run-locally) · [Cloud setup](#deploy-on-streamlit-community-cloud)
+**[Open the live app](https://ai-app-repo-assistant.streamlit.app/)** · [Examples](#try-it) · [Architecture](#how-it-works) · [Evaluation results](#evaluation-results) · [Local setup](#run-locally) · [Cloud setup](#deploy-on-streamlit-community-cloud)
 
 ## Run locally
 
@@ -62,6 +62,10 @@ The chat example reads a file in [octocat/Hello-World](https://github.com/octoca
 
 ## How it works
 
+[![Architecture of the GitHub Repository Assistant showing indexing, LangGraph chat and documentation generation](docs/architecture.png)](docs/architecture.png)
+
+[View the full-size diagram](docs/architecture.png)
+
 ### Loading a repository
 
 When you select **Analyze repository**, the app fetches the default branch and file list through the GitHub API. It downloads up to 30 eligible files, giving priority to documentation, dependency manifests and entry points. Open **Indexed files** to see which files the assistant can read.
@@ -118,13 +122,22 @@ Future improvements could include persistent indexes, incremental updates and la
 
 ## Evaluation Results
 
-The [benchmark](evals/eval_dataset.json) covers this repository with 15 questions about implemented features and 5 about features that are absent. It indexes eligible tracked files, excluding `tests/` and `evals/` so the answer key stays out of the search results.
+All **20 questions** completed in one local run against [commit ffa70ca](https://github.com/Shivani-Toorpu/ai-github-repo-assistant/tree/ffa70ca1c84760fd194c6692bbec2cdb662f3f80) using MiniLM, FAISS and GPT-OSS-120B via Groq. The [dataset](evals/eval_dataset.json) covers 15 implementation questions and 5 questions about absent features. The index excludes `tests/` and `evals/` to keep the answer key out of search results.
 
-| Metric | Result |
-| --- | --- |
-| File retrieval Hit@4 | 12 of 15 (80%) |
+| Metric | Result | What counted |
+| --- | ---: | --- |
+| File retrieval Hit@4 | 12/15 (80%) | An expected file appeared in the first four chunks retrieved for the original question. |
+| Answer accuracy | 11/15 (73.3%) | Manual review found the expected facts and no material implementation errors. |
+| Citation rate | 14/15 (93.3%) | The answer mentioned at least one indexed file path. |
+| Trap success | 5/5 (100%) | The assistant acknowledged missing evidence without inventing an implementation. |
+| Mean response time | 19.30 s | Average across all 20 agent calls. |
+| Median response time | 21.03 s | Midpoint of the 20 response times. |
 
-A hit means at least one expected file appeared among the four chunks returned by MiniLM and FAISS. This measures retrieval only. Groq rate-limited the first agent question, so this run produced no answer scores or response timings.
+The four answers that missed full credit confused tokens with characters for chunking (Q5), described a 12,000-character context limit as 12 KB (Q11), attributed chat clearing on repository load to the wrong function (Q13), or said the cooldown starts after successful generation when it starts as soon as a request is allowed (Q15).
+
+Retrieval and answer quality are scored separately. For example, the initial search missed `rag.py` on Q7, but the agent correctly described the four-chunk FAISS search. A file mention alone does not establish that a claim is accurate.
+
+These results describe one repository and one run. Timings include model requests and tool execution, excluding indexing, the separate retrieval check and 12-second pauses between questions. The deployed Streamlit UI was outside the timed path.
 
 ### Reproduce the checks
 
