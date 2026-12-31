@@ -1,0 +1,175 @@
+[
+  {
+    "repository": "pallets/itsdangerous",
+    "revision": "672971d66a2ef9f85151e53283113f33d642dabd",
+    "branch": "main",
+    "questions": [
+      {
+        "question": "How does the compact JSON writer handle Unicode and whitespace by default?",
+        "expected_files": [
+          "src/itsdangerous/_json.py"
+        ],
+        "expected_facts": [
+          "ensure_ascii defaults to false",
+          "Comma and colon separators omit spaces"
+        ],
+        "is_trap": false
+      },
+      {
+        "question": "What happens to padding when the Base64 helper encodes a value?",
+        "expected_files": [
+          "src/itsdangerous/encoding.py"
+        ],
+        "expected_facts": [
+          "Uses URL-safe Base64",
+          "Strips trailing equals signs"
+        ],
+        "is_trap": false
+      },
+      {
+        "question": "When does the URL-safe serializer keep a compressed payload, and how can the reader recognize it?",
+        "expected_files": [
+          "src/itsdangerous/url_safe.py"
+        ],
+        "expected_facts": [
+          "Compressed bytes must save more than one byte",
+          "A dot prefixes the encoded result"
+        ],
+        "is_trap": false
+      },
+      {
+        "question": "With max_age set, what happens if a valid timestamp is in the future or exactly at the age limit?",
+        "expected_files": [
+          "src/itsdangerous/timed.py"
+        ],
+        "expected_facts": [
+          "Negative age raises SignatureExpired",
+          "Equality passes the age check"
+        ],
+        "is_trap": false
+      },
+      {
+        "question": "How does the library use Redis to revoke previously signed tokens?",
+        "expected_files": [],
+        "expected_facts": [],
+        "is_trap": true
+      }
+    ]
+  },
+  {
+    "repository": "expressjs/cors",
+    "revision": "5317ebe670db2aaebc1d496eb5d33493deefb3ed",
+    "branch": "master",
+    "questions": [
+      {
+        "question": "How does the middleware finish an OPTIONS preflight with default settings?",
+        "expected_files": [
+          "lib/index.js"
+        ],
+        "expected_facts": [
+          "Responds with status 204",
+          "Sets Content-Length to zero",
+          "Ends the response without calling next"
+        ],
+        "is_trap": false
+      },
+      {
+        "question": "If no allowed headers are configured, how does preflight handle a nonempty list of requested headers?",
+        "expected_files": [
+          "lib/index.js"
+        ],
+        "expected_facts": [
+          "Reflects Access-Control-Request-Headers in Access-Control-Allow-Headers",
+          "Adds Access-Control-Request-Headers to Vary"
+        ],
+        "is_trap": false
+      },
+      {
+        "question": "What runs when a contributor executes npm test, and what happens if linting fails?",
+        "expected_files": [
+          "package.json"
+        ],
+        "expected_facts": [
+          "Lint runs first",
+          "test-ci runs only after successful lint",
+          "Mocha runs under nyc"
+        ],
+        "is_trap": false
+      },
+      {
+        "question": "In the error response tests, what triggers the 500 case and which origin header does the test expect?",
+        "expected_files": [
+          "test/error-response.js"
+        ],
+        "expected_facts": [
+          "POST /five-hundred forwards an error to next",
+          "Access-Control-Allow-Origin is *"
+        ],
+        "is_trap": false
+      },
+      {
+        "question": "Where does the middleware query PostgreSQL for the list of allowed origins?",
+        "expected_files": [],
+        "expected_facts": [],
+        "is_trap": true
+      }
+    ]
+  },
+  {
+    "repository": "spring-guides/gs-rest-service",
+    "revision": "331517b6d0d187f470523a4386d3ad915cdd5408",
+    "branch": "main",
+    "questions": [
+      {
+        "question": "In the completed Java service, which request returns the default greeting and what is the message?",
+        "expected_files": [
+          "complete/src/main/java/com/example/restservice/GreetingController.java"
+        ],
+        "expected_facts": [
+          "GET /greeting without name",
+          "Hello, World!"
+        ],
+        "is_trap": false
+      },
+      {
+        "question": "How does the completed Java controller assign an ID to each greeting?",
+        "expected_files": [
+          "complete/src/main/java/com/example/restservice/GreetingController.java"
+        ],
+        "expected_facts": [
+          "Uses an AtomicLong counter",
+          "Uses incrementAndGet before returning the greeting"
+        ],
+        "is_trap": false
+      },
+      {
+        "question": "What fields and Java types does the completed service's greeting record declare?",
+        "expected_files": [
+          "complete/src/main/java/com/example/restservice/Greeting.java"
+        ],
+        "expected_facts": [
+          "long id",
+          "String content"
+        ],
+        "is_trap": false
+      },
+      {
+        "question": "What input and JSON assertion does the completed Java test use for a personalized greeting?",
+        "expected_files": [
+          "complete/src/test/java/com/example/restservice/GreetingControllerTests.java"
+        ],
+        "expected_facts": [
+          "name is Spring Community",
+          "Checks $.content equals Hello, Spring Community!"
+        ],
+        "is_trap": false
+      },
+      {
+        "question": "How does the completed Java service persist greeting history in PostgreSQL?",
+        "expected_files": [],
+        "expected_facts": [],
+        "is_trap": true
+      }
+    ]
+  }
+]

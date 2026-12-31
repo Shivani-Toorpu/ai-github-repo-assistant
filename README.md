@@ -116,28 +116,33 @@ Run these from the repository root with the virtual environment active. Each com
 - The loader selects up to 30 supported files of at most 100,000 bytes each, prioritizing documentation, manifests and entry points. Empty and non-UTF-8 files are skipped. Missing evidence may indicate incomplete indexing.
 - File inspection returns up to 8,000 characters. Commit history covers three recent commits with patch excerpts for at most five files in the latest commit. GitHub may omit patches or rate-limit requests.
 - The FAISS index and conversation are session-based. Reloading the page can clear them.
-- Models can misinterpret conditions or invent details. The direct Q&A mode validates citation numbers, not the truth of claims. Agent references depend on the model. Verify answers against the linked files.
+- Models can misinterpret conditions or invent details. The agent checks its source list against tool results from the same turn. Review the cited code to confirm the explanation.
 
 Future improvements could include persistent indexes, incremental updates and language-aware code splitting.
 
 ## Evaluation Results
 
-All **20 questions** completed in one local run against [commit ffa70ca](https://github.com/Shivani-Toorpu/ai-github-repo-assistant/tree/ffa70ca1c84760fd194c6692bbec2cdb662f3f80) using MiniLM, FAISS and GPT-OSS-120B via Groq. The [dataset](evals/eval_dataset.json) covers 15 implementation questions and 5 questions about absent features. The index excludes `tests/` and `evals/` to keep the answer key out of search results.
+The assistant answered **15 single-turn questions across three public repositories** in one local run. Each repository contributed four implementation questions and one question about a missing feature. The [dataset](evals/external_dataset.json) fixes the commits, expected files and facts for each question.
 
 | Metric | Result | What counted |
 | --- | ---: | --- |
-| File retrieval Hit@4 | 12/15 (80%) | An expected file appeared in the first four chunks retrieved for the original question. |
-| Answer accuracy | 11/15 (73.3%) | Manual review found the expected facts and no material implementation errors. |
-| Citation rate | 14/15 (93.3%) | The answer mentioned at least one indexed file path. |
-| Trap success | 5/5 (100%) | The assistant acknowledged missing evidence without inventing an implementation. |
-| Mean response time | 19.30 s | Average across all 20 agent calls. |
-| Median response time | 21.03 s | Midpoint of the 20 response times. |
+| File retrieval Hit@4 | 12/12 (100%) | The expected file appeared in the top four chunks from a separate search using the original question. |
+| Answer accuracy | 10/12 (83.3%) | The answer covered all expected facts and made no material implementation errors. |
+| Faithfulness | 10/12 (83.3%) | Tool results supported every material claim. |
+| Citation validity | 12/12 (100%) | The answer cited at least one source and every citation appeared in successful tool results for that question. |
+| Missing-feature questions | 3/3 (100%) | The assistant acknowledged missing evidence without inventing an implementation. |
 
-The four answers that missed full credit confused tokens with characters for chunking (Q5), described a 12,000-character context limit as 12 KB (Q11), attributed chat clearing on repository load to the wrong function (Q13), or said the cooldown starts after successful generation when it starts as soon as a request is allowed (Q15).
+**Median response time was 1.36 s and mean response time was 6.13 s** across all 15 questions. Timing includes model calls and tool execution. It excludes indexing, the separate retrieval check, scheduled pauses and the Streamlit interface.
 
-Retrieval and answer quality are scored separately. For example, the initial search missed `rag.py` on Q7, but the agent correctly described the four-chunk FAISS search. A file mention alone does not establish that a claim is accurate.
+| Repository | Accuracy | Faithfulness | Median response time |
+| --- | ---: | ---: | ---: |
+| [ItsDangerous](https://github.com/pallets/itsdangerous/tree/672971d66a2ef9f85151e53283113f33d642dabd) · Python | 3/4 | 3/4 | 1.36 s |
+| [CORS](https://github.com/expressjs/cors/tree/5317ebe670db2aaebc1d496eb5d33493deefb3ed) · JavaScript | 3/4 | 3/4 | 20.09 s |
+| [Spring REST service](https://github.com/spring-guides/gs-rest-service/tree/331517b6d0d187f470523a4386d3ad915cdd5408) · Java | 4/4 | 4/4 | 0.86 s |
 
-These results describe one repository and one run. Timings include model requests and tool execution, excluding indexing, the separate retrieval check and 12-second pauses between questions. The deployed Streamlit UI was outside the timed path.
+Finding the right file did not guarantee a correct explanation. On Q3, the assistant quoted the correct compression check but said saving one byte was enough. The code requires at least two. The [question-by-question review](evals/external_review.md) explains every grade.
+
+This small benchmark covers repository Q&A. It does not measure documentation generation, commit analysis, follow-up conversations or performance on large repositories.
 
 ### Reproduce the checks
 
@@ -146,12 +151,10 @@ From the repository root, activate the virtual environment and run the following
 ```powershell
 python -m pip install -r requirements-dev.txt
 pytest -q
-python evals/evaluate.py --retrieval-only
-python evals/evaluate.py
+python evals/evaluate.py --external --retrieval-only
+python evals/evaluate.py --external
 ```
 
-The five unit tests and one LangGraph smoke test run offline using a simulated tokenizer, deterministic embeddings and a mocked chat model. The smoke test uses a real FAISS index. Retrieval evaluation needs MiniLM. The full evaluation also needs `GROQ_API_KEY` and uses API quota.
+The five unit tests and one LangGraph smoke test run offline with simulated model responses. The retrieval check uses MiniLM and downloads missing Git snapshots. The full run also needs `GROQ_API_KEY` and uses API quota.
 
-The full run saves progress locally in `evals/eval_results.json`. Use `python evals/evaluate.py --resume` to retry unanswered questions. Citation rate counts completed non-trap answers that mention an indexed file path. Mean latency covers completed agent calls, excluding indexing and the separate retrieval check.
-
-For manual scoring, compare each regular answer with its expected facts and the source code. Count a trap as successful when the assistant acknowledges missing evidence without inventing an implementation. Keep failed requests separate from graded answers.
+The evaluator saves progress locally in `evals/external_results.json`. Use `python evals/evaluate.py --external --resume` to retry unanswered questions. Review answers against the [grading rubric](evals/README.md) and recorded tool evidence. Omitting `--external` selects the separate 25-question internal dataset.

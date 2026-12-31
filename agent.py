@@ -66,13 +66,58 @@ class AgentState(TypedDict):
     messages: Annotated[list[BaseMessage], add_messages]
 
 
-def tool_use_failed(error: BadRequestError) -> bool:
-    """Only recover from Groq's specific tool-generation failure."""
+def generation_failed(error: BadRequestError) -> bool:
+    """Recover from rejected model output, never unrelated HTTP 400 errors."""
     body = error.body or {}
     if not isinstance(body, dict):
         return False
     detail = body.get("error", body)
-    return isinstance(detail, dict) and detail.get("code") == "tool_use_failed"
+    return isinstance(detail, dict) and (
+        detail.get("code") == "tool_use_failed"
+        or str(detail.get("message", "")).startswith(
+            "Parsing failed. The model generated output"
+        )
+    )
+
+
+def mentioned_sources(text: str, sources: set[str]) -> list[str]:
+    """Match full paths or commit IDs, including Markdown and sentence punctuation."""
+    return sorted(
+        path
+        for path in sources
+        if re.search(r"(?<![\w/.-])" + re.escape(path) + r"(?![\w/-]|\.\w)", text)
+    )
+
+
+def checked_answer(answer: AIMessage, messages: list[BaseMessage]) -> AIMessage:
+    """Keep the answer and filter its source footer against this turn's evidence."""
+    sources = set()
+    searches = []
+    for message in reversed(messages):
+        if isinstance(message, HumanMessage):
+            break
+        if isinstance(message, ToolMessage) and message.status != "error":
+            sources.update(message.artifact or [])
+            if message.name == "search_codebase":
+                searches.append(message.artifact or [])
+    text = answer.text.strip()
+    if not text or text == NO_EVIDENCE or not sources:
+        return AIMessage(content=NO_EVIDENCE)
+    footer = re.search(
+        r"(?im)(?:^[ \t#*]*sources?\**[ \t]*(?::|$)|\s+\**sources?\**:)", text
+    )
+    body = text[: footer.start()].rstrip() if footer else text
+    if not body or body == NO_EVIDENCE:
+        return AIMessage(content=NO_EVIDENCE)
+    verified = set(mentioned_sources(text, sources))
+    # Each search restarts numbering at 1. Never guess between searches.
+    if footer and len(searches) == 1:
+        for number in re.findall(r"\[([1-9]\d?)\](?!\()", text[footer.end() :]):
+            if int(number) <= len(searches[0]):
+                verified.add(searches[0][int(number) - 1])
+    if verified:
+        return AIMessage(content=body + "\n\nSources: " + ", ".join(sorted(verified)))
+    return AIMessage(content=body + "\n\n_Source references could not be verified._")
 
 
 def build_agent(tools: list[BaseTool], repository: dict):
@@ -108,12 +153,12 @@ def build_agent(tools: list[BaseTool], repository: dict):
                 [SystemMessage(content=ANSWER_RULES), *history, question]
             )
         except BadRequestError as error:
-            if not tool_use_failed(error):
+            if not generation_failed(error):
                 raise
             return AIMessage(
                 content="I couldn't verify an answer from the available evidence."
             )
-        return AIMessage(content=answer.text.strip() or NO_EVIDENCE)
+        return checked_answer(answer, messages)
 
     def chatbot(state: AgentState) -> dict:
         # After ToolNode runs, the last message is a tool result, so this runs once.
@@ -144,7 +189,7 @@ def build_agent(tools: list[BaseTool], repository: dict):
             try:
                 response = model.invoke([system, *messages])
             except BadRequestError as error:
-                if not tool_use_failed(error):
+                if not generation_failed(error):
                     raise
                 if seen:
                     return {"messages": [finish(messages)]}
@@ -162,7 +207,7 @@ def build_agent(tools: list[BaseTool], repository: dict):
             if not response.tool_calls:
                 if not response.text.strip() or response.invalid_tool_calls:
                     return {"messages": [finish(messages)]}
-                return {"messages": [response]}
+                return {"messages": [checked_answer(response, messages)]}
 
             fresh = []
             for call in response.tool_calls:

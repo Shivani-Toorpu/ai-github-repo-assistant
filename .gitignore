@@ -38,6 +38,8 @@ generated_README.md
 
 # Local evaluation
 /evals/eval_results.json
+/evals/external_results.json
+/evals/.repos/
 /evaluation_results.txt
 /evaluation_results_groq.txt
 /evaluation_results_groq_fixed.txt

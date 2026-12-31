@@ -106,9 +106,14 @@ def github_get(endpoint: str) -> dict | list[dict]:
     return response.json()
 
 
-def fetch_recent_commits(owner: str, repo: str) -> list[dict]:
-    """List the latest three commits on the default branch."""
-    data = github_get(f"/repos/{owner}/{repo}/commits?per_page=3")
+def fetch_recent_commits(
+    owner: str, repo: str, revision: str | None = None
+) -> list[dict]:
+    """Start at the default branch unless a snapshot is specified."""
+    endpoint = f"/repos/{owner}/{repo}/commits?per_page=3"
+    if revision:
+        endpoint += f"&sha={quote(revision, safe='')}"
+    data = github_get(endpoint)
     commits = []
     for item in data:
         commit = item["commit"]
