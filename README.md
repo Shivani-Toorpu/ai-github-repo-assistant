@@ -126,6 +126,7 @@ The assistant answered **15 single-turn questions across three public repositori
 
 | Metric | Result | What counted |
 | --- | ---: | --- |
+| **Overall success rate** | **13/15 (86.7%)** | The assistant answered 10 implementation questions correctly and acknowledged missing evidence on all 3 missing-feature questions. Each question counted equally. |
 | File retrieval Hit@4 | 12/12 (100%) | The expected file appeared in the top four chunks from a separate search using the original question. |
 | Answer accuracy | 10/12 (83.3%) | The answer covered all expected facts and made no material implementation errors. |
 | Faithfulness | 10/12 (83.3%) | Tool results supported every material claim. |
