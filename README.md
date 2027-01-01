@@ -50,21 +50,11 @@ The first analysis downloads [MiniLM](https://huggingface.co/sentence-transforme
 
 **Clear chat** keeps the index and documentation. **Reset repository** clears them. A successful repository switch starts a fresh conversation.
 
-### Screenshots from the previous layout
-
-![GitHub Repository Assistant start screen](docs/screenshots/home.png)
-
-The chat example reads a file in [octocat/Hello-World](https://github.com/octocat/Hello-World). The overview and README examples show the assistant analyzing its own repository.
-
-| Chat and tool usage | Project overview | Markdown preview and download |
-| --- | --- | --- |
-| [![Chat](docs/screenshots/chat.png)](docs/screenshots/chat.png) | [![Overview](docs/screenshots/overview.png)](docs/screenshots/overview.png) | [![README](docs/screenshots/readme.png)](docs/screenshots/readme.png) |
-
 ## How it works
 
-[![Architecture of the GitHub Repository Assistant showing indexing, LangGraph chat and documentation generation](docs/architecture.png)](docs/architecture.png)
+[![Architecture of the GitHub Repository Assistant showing indexing, LangGraph chat and documentation generation](architecture.png)](architecture.png)
 
-[View the full-size diagram](docs/architecture.png)
+[View the full-size diagram](architecture.png)
 
 ### Loading a repository
 
